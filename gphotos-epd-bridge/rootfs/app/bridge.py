@@ -246,7 +246,7 @@ def adjust_image(img: Image.Image, brightness: int = 0, contrast: float = 1.0,
 # 0 バイトファイルだけが残った)、書き込み失敗時に書きかけの残骸を
 # 消す。プレビュー配信はフォールバック読み＋.bin からの再生成
 # (自己修復) になり、一覧は中身のあるプレビューだけを表示する。
-VERSION = "1.55.0"
+VERSION = "1.55.1"
 
 # ---------------- 自動調整 (v1.14) ----------------
 # 調整値 auto=True のとき、変換対象 (パネルサイズに組み立てた後・色調整の前)
@@ -5800,6 +5800,44 @@ def main():
                     return dt
             return args.token
 
+        def record_push(raw, kind, ok, detail):
+            """自動 Push の結果を通信履歴へ記録する (v1.55.1)。
+            これまで自動サイクルの Push はサーバーログ (print) に
+            しか残らず、/history で見えるのは手動 Push だけだった。
+            端末キーはデバイスIDを優先し (プル取得の記録と同じ
+            キー)、引けなければ生エントリにする。履歴表示側の
+            別名統合でハートビート記録とも同じ端末に寄る。
+            記録はベストエフォート: 例外で配信を止めない。"""
+            try:
+                did = resolve_device_id(raw, heartbeats, reg_records,
+                                        _all_entries)
+                comms_record(state_path.parent, did or str(raw), kind,
+                             ok, detail)
+            except Exception:
+                pass
+
+        def push_band(raw, url, wfile, variant):
+            """帯ファイルの自動 Push (v1.55.1)。結果を通信履歴へ
+            記録し、戻り値と例外は従来どおり呼び出し側へ返す
+            (wx_sent の更新条件は呼び出し側の HTTP 200 判定)。"""
+            try:
+                code = push_weather_to_esp32(url, wfile,
+                                              token=push_tok(raw))
+            except Exception as e:
+                record_push(raw, "band", False,
+                            f"帯ファイル ({variant}) 送信失敗: "
+                            f"{str(e)[:100]}")
+                raise
+            if code == 200:
+                record_push(raw, "band", True,
+                            f"帯ファイル ({variant}) 送信しました "
+                            f"(HTTP {code})")
+            else:
+                record_push(raw, "band", False,
+                            f"帯ファイル ({variant}) 送信失敗 "
+                            f"(HTTP {code})")
+            return code
+
         def dev_ctx(raw):
             """配送文脈 (Push エントリ / プル device_id) の実効設定
             (デバイス別 表示設定を適用したもの)。サイクル内は
@@ -6118,23 +6156,35 @@ def main():
                     if not need:
                         print(f"  batch: {url} is up to date")
                         continue
+                    names = [f"{stems[k]}_{PANEL_SUFFIX[dpanel]}.bin"
+                             for k, _d in need]
                     code = None
+                    last_err = None
                     for attempt in range(3):
                         try:
                             code = push_batch_to_esp32(
                                 url, [d for _, d in need], token=push_tok(raw),
-                                names=[f"{stems[k]}_{PANEL_SUFFIX[dpanel]}.bin"
-                                       for k, _d in need])
+                                names=names)
                             break
                         except Exception as e:
+                            last_err = e
                             print(f"  batch push FAILED ({url}, attempt {attempt + 1}/3): {e}", file=sys.stderr)
                             if attempt < 2:
                                 print("  ESP32の描画中などの可能性があるため60秒待って再試行します", flush=True)
                                 time.sleep(60)
                     if code is None:
                         print(f"  batch push を断念しました ({url})。送信済みにせず次のサイクルで再試行します", file=sys.stderr)
+                        # v1.55.1: 再試行を尽くした最終失敗だけを記録
+                        record_push(raw, "push", False,
+                                    f"まとめ送信 {len(need)}件 送信失敗: "
+                                    f"{str(last_err)[:100]}")
                     else:
                         print(f"  batch pushed {len(need)} files -> {url} HTTP {code} (stored, not drawn)")
+                        # v1.55.1: 端末ごとに1件だけ記録
+                        record_push(raw, "push", True,
+                                    f"まとめ送信 {len(need)}件 "
+                                    f"(HTTP {code}): "
+                                    + ", ".join(names))
                         for k, _d in need:
                             if k not in transient:
                                 done.add(f"{raw}||{k}")
@@ -6181,15 +6231,22 @@ def main():
                             dk = f"{raw}||{key}"
                             if key not in transient and dk in done:
                                 continue
+                            pname = f"{stem}_{PANEL_SUFFIX[dpanel]}.bin"
                             try:
                                 code = push_to_esp32(url, photo_for(
                                     raw, datas[dpanel], dpanel),
                                     direct=args.direct, token=push_tok(raw),
-                                    name=f"{stem}_{PANEL_SUFFIX[dpanel]}.bin")
+                                    name=pname)
                                 print(f"  pushed {label} ({kind}, {dpanel}) -> {url} HTTP {code}")
+                                record_push(raw, "push", True,
+                                            f"{pname} 送信しました "
+                                            f"(HTTP {code})")
                                 if key not in transient:
                                     done.add(dk)
                             except Exception as e:
+                                record_push(raw, "push", False,
+                                            f"{pname} 送信失敗: "
+                                            f"{str(e)[:100]}")
                                 print(f"  FAILED push to {url}: {e}", file=sys.stderr)
                     if do_pull or do_push:
                         save_state(state_path, done)
@@ -6260,11 +6317,20 @@ def main():
                             portrait_rotate=ctx["rotate"], panel=dpanel,
                             adj=ctx["adj"], stamp_text=stamp)
                         data = photo_for(raw, data, dpanel)
-                        code = push_to_esp32(
-                            url, data, direct=args.direct, token=push_tok(raw),
-                            name=push_name_for(
-                                stem_for(key.split('|')[0], img, ts),
-                                dpanel, did_push))
+                        pname = push_name_for(
+                            stem_for(key.split('|')[0], img, ts),
+                            dpanel, did_push)
+                        try:
+                            code = push_to_esp32(
+                                url, data, direct=args.direct,
+                                token=push_tok(raw), name=pname)
+                        except Exception as e:
+                            record_push(raw, "push", False,
+                                        f"{pname} 送信失敗: "
+                                        f"{str(e)[:100]}")
+                            raise
+                        record_push(raw, "push", True,
+                                    f"{pname} 送信しました (HTTP {code})")
                         print(f"  device settings pushed "
                               f"{key.split('|')[0]} ({kind}, {dpanel}) "
                               f"-> {url} HTTP {code}")
@@ -6452,11 +6518,20 @@ def main():
                             portrait_rotate=ctx["rotate"],
                             panel=dpanel, adj=ctx["adj"], stamp_text=stamp)
                         data = photo_for(raw, data, dpanel)
-                        code = push_to_esp32(
-                            url, data, direct=args.direct, token=push_tok(raw),
-                            name=push_name_for(
-                                stem_for(key.split('|')[0], img, ts),
-                                dpanel, did_push))
+                        pname = push_name_for(
+                            stem_for(key.split('|')[0], img, ts),
+                            dpanel, did_push)
+                        try:
+                            code = push_to_esp32(
+                                url, data, direct=args.direct,
+                                token=push_tok(raw), name=pname)
+                        except Exception as e:
+                            record_push(raw, "push", False,
+                                        f"{pname} 送信失敗: "
+                                        f"{str(e)[:100]}")
+                            raise
+                        record_push(raw, "push", True,
+                                    f"{pname} 送信しました (HTTP {code})")
                         print(f"  device album pushed {key.split('|')[0]} "
                               f"({kind}, {dpanel}) -> {url} HTTP {code}")
                         if key not in transient2:
@@ -6539,8 +6614,8 @@ def main():
                                 portrait_rotate=b_rot)
                             if wfile is None:
                                 continue
-                            code = push_weather_to_esp32(
-                                url, wfile, token=push_tok(raw))
+                            code = push_band(raw, url, wfile,
+                                             "expire, band off")
                             # v1.34: 送信記録は HTTP 200 のときだけ
                             # 更新する。失敗時に記録すると再送されず、
                             # 帯が期限切れのまま消えたままになる。
@@ -6570,8 +6645,8 @@ def main():
                                                 generated=gen,
                                                 orientation=b_ori,
                                                 portrait_rotate=b_rot)
-                        code = push_weather_to_esp32(url, wfile,
-                                                     token=push_tok(raw))
+                        code = push_band(raw, url, wfile,
+                                         "blank, band off")
                         # v1.34: 送信記録は HTTP 200 のときだけ更新
                         if code == 200:
                             wx_sent[raw] = {"body": blank_md5, "gen": gen}
@@ -6631,8 +6706,8 @@ def main():
                             portrait_rotate=b_rot)
                         if wfile is None:
                             continue
-                        code = push_weather_to_esp32(
-                            url, wfile, token=push_tok(raw))
+                        code = push_band(raw, url, wfile,
+                                         "expire, overlay")
                         # v1.34: 送信記録は HTTP 200 のときだけ更新
                         if code == 200:
                             wx_sent[raw] = {"body": body_md5,
@@ -6667,8 +6742,10 @@ def main():
                                             blank=blank, generated=gen,
                                             orientation=b_ori,
                                             portrait_rotate=b_rot)
-                    code = push_weather_to_esp32(url, wfile,
-                                                 token=push_tok(raw))
+                    code = push_band(raw, url, wfile,
+                                     ("message" if msg is not None else
+                                      "weather" if wx is not None else
+                                      "blank"))
                     # v1.34: 送信記録は HTTP 200 のときだけ更新
                     if code == 200:
                         wx_sent[raw] = {"body": body_md5, "gen": gen}
