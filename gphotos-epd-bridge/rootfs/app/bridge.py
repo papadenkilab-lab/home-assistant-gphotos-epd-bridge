@@ -246,7 +246,7 @@ def adjust_image(img: Image.Image, brightness: int = 0, contrast: float = 1.0,
 # 0 バイトファイルだけが残った)、書き込み失敗時に書きかけの残骸を
 # 消す。プレビュー配信はフォールバック読み＋.bin からの再生成
 # (自己修復) になり、一覧は中身のあるプレビューだけを表示する。
-VERSION = "1.60.0"
+VERSION = "1.61.0"
 
 # ---------------- 自動調整 (v1.14) ----------------
 # 調整値 auto=True のとき、変換対象 (パネルサイズに組み立てた後・色調整の前)
@@ -2165,16 +2165,17 @@ def _wx_text_w(dr, text, font) -> int:
 
 
 def _wx_draw_temp_pair(dr, x, ty, d, font, fg):
-    """「17°/6°」を最高=赤・最低=青で描き、進んだ x を返す。"""
+    """「17/6」を最高=赤・最低=青で描き、進んだ x を返す。
+    単位記号は付けない (v1.61、午前・午後式用)。"""
     if d.get("tmax") is not None:
-        t = f"{d['tmax']}°"
+        t = f"{d['tmax']}"
         dr.text((x, ty), t, font=font, fill=WX_RED)
         x += _wx_text_w(dr, t, font)
     if d.get("tmax") is not None and d.get("tmin") is not None:
         dr.text((x, ty), "/", font=font, fill=fg)
         x += _wx_text_w(dr, "/", font)
     if d.get("tmin") is not None:
-        t = f"{d['tmin']}°"
+        t = f"{d['tmin']}"
         dr.text((x, ty), t, font=font, fill=WX_BLUE)
         x += _wx_text_w(dr, t, font)
     return x
@@ -2391,9 +2392,10 @@ def _draw_weather_ampm(dr, avail_w, sh, days, x0, y0, fg,
 def _draw_weather_hourly(dr, avail_w, sh, wx, x0, y0, fg,
                          now: float | None = None) -> bool:
     """1時間式 (v1.30 / v1.30.1): 現在時刻 (JST) から数時間分を、時刻の数字と
-    1時間ごとのアイコンで並べる。帯が高い場合 (100px以上) は気温も
-    添える。夜の時間帯の晴れアイコンは月のマークになる。時間別
-    データが無い・4時間分も収まらなければ False。"""
+    1時間ごとのアイコンで並べ、アイコンの下に気温 (単位記号なし)
+    も添える (v1.61 で帯高さによらず常時表示)。夜の時間帯の晴れ
+    アイコンは月のマークになる。時間別データが無い・4時間分も
+    収まらなければ False。"""
     days = (wx or {}).get("days") or []
     if not days:
         return False
@@ -2410,8 +2412,8 @@ def _draw_weather_hourly(dr, avail_w, sh, wx, x0, y0, fg,
                 entries.append(ent)
     if len(entries) < 4:
         return False
-    show_temp = sh >= 100
-    icon_s = int(sh * (0.46 if show_temp else 0.56))
+    show_temp = True
+    icon_s = int(sh * 0.46)
     font_h = _load_font_cjk(max(8, int(sh * 0.24)))
     font_t = _load_font_cjk(max(8, int(sh * 0.20)))
     gap = max(3, int(sh * 0.10))
@@ -2441,7 +2443,7 @@ def _draw_weather_hourly(dr, avail_w, sh, wx, x0, y0, fg,
                 kind, kind)
         draw_weather_icon(dr, kind, x, icon_y, icon_s, fg)
         if show_temp and ent.get("temp") is not None:
-            tt = f"{ent['temp']}°"
+            tt = f"{ent['temp']}"
             tw2 = _wx_text_w(dr, tt, font_t)
             dr.text((x + (icon_s - tw2) / 2, temp_y), tt,
                     font=font_t, fill=fg)
