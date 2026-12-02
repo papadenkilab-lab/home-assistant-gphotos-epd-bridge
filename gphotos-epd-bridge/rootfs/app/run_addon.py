@@ -808,7 +808,18 @@ def monitor_loop(opt: dict, ops_path=None):
         oks = []
         details = []
         if mode in ("pull", "both"):
-            silent_min = (time.time() - FEED_STATE["last_contact"]) / 60.0
+            # v1.56: GAS 経由のアクセスも生存に数える (GAS ミラーが
+            # gas_feed_contact.json に最終アクセス時刻を残す)
+            last_contact = FEED_STATE["last_contact"]
+            if ops_path:
+                try:
+                    _cj = json.loads(bridge.read_text_with_fallback(
+                        ops_path.parent / bridge.GAS_CONTACT_NAME))
+                    last_contact = max(last_contact,
+                                       float(_cj.get("ts") or 0))
+                except Exception:
+                    pass
+            silent_min = (time.time() - last_contact) / 60.0
             limit_min = max(180.0, interval_min * 3.0)
             oks.append(silent_min <= limit_min)
             details.append(f"フィードへの最終アクセスから {silent_min:.0f} 分 (上限 {limit_min:.0f} 分)")
@@ -995,6 +1006,13 @@ def main():
     os.environ["PEER_ROLE"] = (
         str(opt.get("peer_role") or "auto").strip().lower())
 
+    # v1.56: GAS ミラー。options の gas_* を bridge.gas_mirror_loop
+    # が読む環境変数へ写す。
+    os.environ["GAS_MIRROR"] = "1" if opt.get("gas_mirror") else "0"
+    os.environ["GAS_FEED_URL"] = str(opt.get("gas_feed_url") or "").strip()
+    os.environ["GAS_ADMIN_SECRET"] = \
+        str(opt.get("gas_admin_secret") or "").strip()
+
     # v1.45: 通知 Webhook の汎用化。notify_webhook があれば
     # NOTIFY_WEBHOOK_URL へ、従来の discord_webhook は互換として
     # DISCORD_WEBHOOK_URL へ写す (解決の優先順位は bridge 側)。
@@ -1037,6 +1055,13 @@ def main():
         daemon=True).start()
     threading.Thread(
         target=cert_loop, args=(Path(state_path).parent,),
+        daemon=True).start()
+    # v1.56: GAS ミラー (gas_mirror オプションで有効化)。待機系でも
+    # スプールは連携ミラーで保たれるため、役割に関係なく回す。
+    threading.Thread(
+        target=bridge.gas_mirror_loop,
+        args=(Path(state_path).parent, spool_dir,
+              Path(state_path).with_name("ops_settings.json")),
         daemon=True).start()
 
     if adjust_ui is not None:

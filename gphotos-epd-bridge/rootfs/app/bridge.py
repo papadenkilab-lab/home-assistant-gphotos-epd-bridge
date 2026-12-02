@@ -133,7 +133,7 @@ v1.30.1 での追加:
 注意 (shared): Google公式APIではありません。共有ページの埋め込みデータから
 メディア情報を抽出します。ページ仕様変更で動かなくなる可能性があります。
 """
-import argparse, datetime, hashlib, hmac, json, math, os, re, subprocess, sys, threading, time
+import argparse, base64, datetime, hashlib, hmac, json, math, os, re, subprocess, sys, threading, time
 import random as _random
 from urllib.parse import urlsplit, unquote
 from io import BytesIO
@@ -246,7 +246,7 @@ def adjust_image(img: Image.Image, brightness: int = 0, contrast: float = 1.0,
 # 0 バイトファイルだけが残った)、書き込み失敗時に書きかけの残骸を
 # 消す。プレビュー配信はフォールバック読み＋.bin からの再生成
 # (自己修復) になり、一覧は中身のあるプレビューだけを表示する。
-VERSION = "1.55.1"
+VERSION = "1.56.0"
 
 # ---------------- 自動調整 (v1.14) ----------------
 # 調整値 auto=True のとき、変換対象 (パネルサイズに組み立てた後・色調整の前)
@@ -5535,6 +5535,286 @@ def device_album_items(sources) -> list:
             print(f"  device album: ソースを解釈できません: {src[:80]}",
                   file=sys.stderr)
     return items
+
+
+# =====================================================================
+# GAS ミラー (v1.56): スプールを Google Apps Script のフィード面
+# (Drive フォルダ) へ複製し、GAS 経由の Pull を主系にできるように
+# する。ランナーが gas_mirror_loop をスレッドで回し、tick が毎分、
+# (1) GAS の acks_pending を回収してフィード ack と同じ意味論で
+# 適用し (期待台数がそろったらスプールから削除)、(2) スプールの
+# .bin 集合と favorites.txt を GAS 側フォルダへ一致させる。
+# 有効化は環境変数 GAS_MIRROR=1 + GAS_FEED_URL (ウェブアプリの
+# /exec URL) + GAS_ADMIN_SECRET (GAS の gasAdminInit が発行する
+# 合言葉)。有効化は配信サーバー 1 台だけにすること (複数台が書くと
+# フォルダを取り合う)。待機系でもスプールは連携ミラーで保たれる
+# ため役割に関係なく回すが、運用設定の delivery_mode が push のみ
+# の間は写真の一致を止める (スプールが配信対象でないため)。
+# =====================================================================
+
+GAS_ACK_STATE_NAME = "gas_ack_state.json"
+GAS_CONTACT_NAME = "gas_feed_contact.json"
+_GAS_DV_RE = re.compile(r"_dv([0-9a-f]{6})\.bin$")
+
+
+def _gas_config():
+    """GAS ミラーの設定 (環境変数)。未設定なら None。"""
+    if os.environ.get("GAS_MIRROR", "").strip() not in ("1", "true", "on"):
+        return None
+    url = os.environ.get("GAS_FEED_URL", "").strip()
+    secret = os.environ.get("GAS_ADMIN_SECRET", "").strip()
+    if not url or not secret:
+        return None
+    return url.rstrip("/"), secret
+
+
+def _gas_env_int(name: str, default: int) -> int:
+    try:
+        return int(os.environ.get(name, "") or default)
+    except ValueError:
+        return default
+
+
+def _gas_admin(url, secret, action, timeout=120, **kw):
+    """GAS の管理ルートを呼ぶ。失敗時は None (次回 tick で再試行)。"""
+    payload = {"secret": secret, "action": action}
+    payload.update(kw)
+    try:
+        r = requests.post(url + "?epd=admin", json=payload,
+                          timeout=timeout)
+    except Exception as e:
+        print(f"  gas: admin {action} 送信失敗: {e}", file=sys.stderr)
+        return None
+    if r.status_code != 200:
+        print(f"  gas: admin {action} が HTTP {r.status_code} でした",
+              file=sys.stderr)
+        return None
+    try:
+        j = r.json()
+    except Exception:
+        print(f"  gas: admin {action} の応答が JSON ではありません",
+              file=sys.stderr)
+        return None
+    if not j.get("ok"):
+        print(f"  gas: admin {action} が拒否されました: "
+              f"{j.get('error')}", file=sys.stderr)
+        return None
+    return j
+
+
+def _gas_save_json(path, obj) -> None:
+    tmp = Path(str(path) + ".tmp")
+    tmp.write_text(json.dumps(obj, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(path)
+
+
+def _gas_note_contact(data_dir: Path, last_activity_ms) -> None:
+    """GAS 側の最終アクセス (端末の生存) をファイルに残す。ランナー
+    の死活監視が、フィードへの直アクセスと併せて参照する。"""
+    try:
+        ts = float(last_activity_ms or 0) / 1000.0
+    except (TypeError, ValueError):
+        return
+    if ts <= 0:
+        return
+    path = data_dir / GAS_CONTACT_NAME
+    try:
+        cur = load_json_file(path, {}) or {}
+        if float(cur.get("ts") or 0) >= ts:
+            return
+    except Exception:
+        pass
+    try:
+        _gas_save_json(path, {"ts": ts})
+    except Exception:
+        pass
+
+
+def _gas_favorites_body(data_dir: Path) -> bytes:
+    """GAS の favorites.txt 本文。ランナーの /feed/favorites.txt と
+    同じ生成規則 (favorites.json + 旧名の読み替え)。"""
+    fav_path = data_dir / "favorites.json"
+    try:
+        names = json.loads(read_text_with_fallback(fav_path))
+        names = [str(n) for n in names if isinstance(n, str)]
+    except Exception:
+        names = []
+    index = load_photo_index(data_dir / PHOTO_INDEX_NAME)
+    if index:
+        names = remap_favorite_names(names, index)
+    lines = sorted(n for n in names
+                   if n.endswith(".bin") and "/" not in n
+                   and "\\" not in n)
+    return ("\n".join(lines) + ("\n" if lines else "")).encode()
+
+
+def _gas_tag_map(data_dir: Path) -> dict:
+    """dv タグ (6字) -> device_id。ハートビート記録から引く。"""
+    m = {}
+    try:
+        hbs = load_heartbeats(data_dir / HEARTBEATS_NAME)
+        for ent in (hbs or {}).values():
+            did = str(((ent or {}).get("data") or {}).get("device_id")
+                      or "")
+            if did:
+                m[device_variant_suffix(did)] = did
+    except Exception:
+        pass
+    return m
+
+
+def _gas_apply_acks(data_dir: Path, spool_dir: Path, acks) -> None:
+    """GAS から回収した ack をフィード ack と同じ意味論で適用する。
+    変種ファイルは期待 1 台、汎用ファイルは環境変数
+    PULL_EXPECTED_DEVICES(_GDEB) (既定 1)。そろったらスプールの
+    実体とプレビューを消し、通信履歴に pull_ack を残す。"""
+    if not acks:
+        return
+    state_path = data_dir / GAS_ACK_STATE_NAME
+    state = load_json_file(state_path, {}) or {}
+    if not isinstance(state, dict):
+        state = {}
+    tag_map = _gas_tag_map(data_dir)
+    changed = False
+    for a in acks:
+        if not isinstance(a, dict):
+            continue
+        name = str(a.get("n") or "")
+        if not name or "/" in name or "\\" in name \
+                or not _SPOOL_BIN_RE.search(name):
+            continue
+        scope = str(a.get("s") or "")
+        m = _GAS_DV_RE.search(name)
+        dev = ""
+        if m:
+            dev = tag_map.get(m.group(1), "")
+        if not dev and scope:
+            dev = tag_map.get(scope, "")
+        if not dev:
+            dev = "unknown"
+        if m:
+            expected = 1
+        elif name.endswith("_gdeb.bin"):
+            expected = _gas_env_int("PULL_EXPECTED_DEVICES_GDEB", 1)
+        else:
+            expected = _gas_env_int("PULL_EXPECTED_DEVICES", 1)
+        got = state.setdefault(name, [])
+        if dev not in got:
+            got.append(dev)
+        if len(got) < expected:
+            changed = True
+            print(f"  gas: ack {name} from {dev} "
+                  f"({len(got)}/{expected})")
+            continue
+        state.pop(name, None)
+        changed = True
+        target = spool_dir / name
+        mem_blob_drop(target)
+        try:
+            target.unlink()
+        except OSError:
+            pass
+        preview = spool_dir / (name[:-4] + "_preview.png")
+        try:
+            if preview.is_file():
+                preview.unlink()
+        except OSError:
+            pass
+        comms_record(data_dir, dev, "pull_ack", True, name)
+        print(f"  gas: ack {name} (removed)")
+    if changed:
+        try:
+            _gas_save_json(state_path, state)
+        except Exception as e:
+            print(f"  gas: ack 状態の保存に失敗: {e}", file=sys.stderr)
+
+
+def _gas_desired(spool_dir: Path) -> dict:
+    """ミラー対象 (名前 -> パス)。ディスクのスプール実体とメモリ
+    保持分 (mem_blobs) の和集合。メモリ分のパスも同じ場所を指す
+    (実体の読み出しは fetch_bytes_with_fallback が面倒を見る)。"""
+    desired = {}
+    if spool_dir is None:
+        return desired
+    try:
+        for f in spool_dir.iterdir():
+            if f.is_file() and _SPOOL_BIN_RE.search(f.name):
+                desired[f.name] = f
+    except OSError:
+        pass
+    for name, _size, _mt in mem_blobs_under(spool_dir):
+        if _SPOOL_BIN_RE.search(name):
+            desired.setdefault(name, spool_dir / name)
+    return desired
+
+
+def gas_mirror_tick(data_dir: Path, spool_dir, ops_path=None) -> None:
+    cfg = _gas_config()
+    if cfg is None or spool_dir is None:
+        return
+    url, secret = cfg
+    lst = _gas_admin(url, secret, "list")
+    if lst is None:
+        return
+    _gas_note_contact(data_dir, lst.get("last_activity"))
+    remote = {}
+    for f in lst.get("files") or []:
+        if isinstance(f, dict) and f.get("name"):
+            remote[str(f["name"])] = f
+
+    # ack は写真の一致より先に適用する (配信済みを消してから差分を
+    # 取ると、消えた分の再アップロードが起きない)。
+    res = _gas_admin(url, secret, "acks")
+    if res is not None:
+        _gas_note_contact(data_dir, res.get("last_activity"))
+        _gas_apply_acks(data_dir, spool_dir, res.get("acks") or [])
+
+    ops = load_ops_settings(ops_path) if ops_path else {}
+    if ops.get("delivery_mode") == "push":
+        return  # Pull を使わない構成では写真を一致させない
+
+    desired = _gas_desired(spool_dir)
+    for name in sorted(desired):
+        data = fetch_bytes_with_fallback(desired[name])
+        if data is None:
+            continue
+        md5 = hashlib.md5(data).hexdigest()
+        r = remote.get(name)
+        if r and str(r.get("md5") or "") == md5:
+            continue
+        if _gas_admin(url, secret, "put", name=name,
+                      data_b64=base64.b64encode(data).decode("ascii")):
+            print(f"  gas: put {name} ({len(data)} bytes)")
+
+    fav = _gas_favorites_body(data_dir)
+    r = remote.get("favorites.txt")
+    if not r or str(r.get("md5") or "") != hashlib.md5(fav).hexdigest():
+        if _gas_admin(url, secret, "put", name="favorites.txt",
+                      data_b64=base64.b64encode(fav).decode("ascii")):
+            print("  gas: put favorites.txt")
+
+    # 削除は「対象が 1 件以上ある」ときだけ行う (スプールパスの
+    # 誤設定でフォルダを空にする事故を防ぐ)。
+    remote_bins = [n for n in remote if _SPOOL_BIN_RE.search(n)]
+    if desired or not remote_bins:
+        for name in remote_bins:
+            if name not in desired:
+                if _gas_admin(url, secret, "delete", name=name):
+                    print(f"  gas: delete {name}")
+
+
+def gas_mirror_loop(data_dir: Path, spool_dir, ops_path=None) -> None:
+    """ランナーがスレッドで回す常駐ループ (60 秒間隔)。"""
+    noted = False
+    while True:
+        try:
+            if _gas_config() is not None and not noted:
+                print("[gas] GAS ミラーを有効化しました", flush=True)
+                noted = True
+            gas_mirror_tick(data_dir, spool_dir, ops_path)
+        except Exception as e:
+            print(f"[gas] tick error: {e}", flush=True)
+        time.sleep(60)
 
 
 def main():
