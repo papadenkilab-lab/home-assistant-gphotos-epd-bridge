@@ -923,6 +923,7 @@ def make_argv(opt, state_path, spool_dir):
         "--videos", opt.get("videos", "skip"),
         "--burst-window-sec", str(int(opt.get("burst_window_sec", 30))),
         "--limit", str(int(opt.get("limit_per_cycle", 5))),
+        "--spool-limit", str(int(opt.get("spool_limit", 0))),
         "--mode", opt.get("mode", "new"),
         "--aspect", opt.get("aspect", "all"),
         "--newest", str(int(opt.get("newest_per_cycle", 3))),

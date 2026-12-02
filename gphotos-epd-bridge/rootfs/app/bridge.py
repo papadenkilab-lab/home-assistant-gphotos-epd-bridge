@@ -246,7 +246,7 @@ def adjust_image(img: Image.Image, brightness: int = 0, contrast: float = 1.0,
 # 0 バイトファイルだけが残った)、書き込み失敗時に書きかけの残骸を
 # 消す。プレビュー配信はフォールバック読み＋.bin からの再生成
 # (自己修復) になり、一覧は中身のあるプレビューだけを表示する。
-VERSION = "1.56.0"
+VERSION = "1.57.0"
 
 # ---------------- 自動調整 (v1.14) ----------------
 # 調整値 auto=True のとき、変換対象 (パネルサイズに組み立てた後・色調整の前)
@@ -5341,7 +5341,9 @@ def comms_record(data_dir, device, kind, ok=True, detail=""):
 OPS_INT_RANGES = {"interval_minutes": (5, 10080), "limit_per_cycle": (1, 49),
                   "newest_per_cycle": (0, 20), "random_per_cycle": (0, 20),
                   "burst_window_sec": (0, 3600), "portrait_rotate": (-90, 90),
-                  "alert_after_failures": (0, 20)}
+                  "alert_after_failures": (0, 20),
+                  # v1.57: 未配信スプールの総量上限 (ファイル数、0=無制限)
+                  "spool_limit": (0, 10000)}
 OPS_CHOICES = {"mode": ("new", "mix"),
                "delivery_mode": ("push", "pull", "both"),
                "aspect": ("all", "portrait", "landscape"),
@@ -5554,7 +5556,24 @@ def device_album_items(sources) -> list:
 
 GAS_ACK_STATE_NAME = "gas_ack_state.json"
 GAS_CONTACT_NAME = "gas_feed_contact.json"
+GAS_STATUS_NAME = "gas_status.json"
 _GAS_DV_RE = re.compile(r"_dv([0-9a-f]{6})\.bin$")
+
+
+def spool_bin_count(out_dir) -> int:
+    """スプールにある未配信 .bin の総数 (実体 + メモリ保持分)。
+    v1.57 の変換上限 (spool_limit) の判定に使う。"""
+    names = set()
+    try:
+        for f in Path(out_dir).iterdir():
+            if f.is_file() and _SPOOL_BIN_RE.search(f.name):
+                names.add(f.name)
+    except OSError:
+        pass
+    for name, _size, _mt in mem_blobs_under(out_dir):
+        if _SPOOL_BIN_RE.search(name):
+            names.add(name)
+    return len(names)
 
 
 def _gas_config():
@@ -5748,6 +5767,33 @@ def _gas_desired(spool_dir: Path) -> dict:
     return desired
 
 
+GAS_PUT_MAX_PER_TICK = 30  # v1.57 (A): 1 tick の put 上限
+
+
+def _gas_write_status(data_dir: Path, **fields) -> None:
+    """ミラーの状態を gas_status.json に残す (v1.57、B/C)。
+    管理画面の表示と失敗通知が参照する。fail_since は失敗が
+    続く間は保持し、成功で消す。"""
+    path = data_dir / GAS_STATUS_NAME
+    prev = load_json_file(path, {}) or {}
+    if not isinstance(prev, dict):
+        prev = {}
+    st = dict(prev)
+    st.update(fields)
+    st["ts"] = time.time()
+    if st.get("ok"):
+        st["fail_since"] = None
+        st["error"] = ""
+    elif not prev.get("fail_since"):
+        st["fail_since"] = st["ts"]
+    else:
+        st["fail_since"] = prev["fail_since"]
+    try:
+        _gas_save_json(path, st)
+    except Exception:
+        pass
+
+
 def gas_mirror_tick(data_dir: Path, spool_dir, ops_path=None) -> None:
     cfg = _gas_config()
     if cfg is None or spool_dir is None:
@@ -5755,6 +5801,8 @@ def gas_mirror_tick(data_dir: Path, spool_dir, ops_path=None) -> None:
     url, secret = cfg
     lst = _gas_admin(url, secret, "list")
     if lst is None:
+        _gas_write_status(data_dir, ok=False,
+                          error="GAS に到達できないか合言葉が違います")
         return
     _gas_note_contact(data_dir, lst.get("last_activity"))
     remote = {}
@@ -5764,27 +5812,39 @@ def gas_mirror_tick(data_dir: Path, spool_dir, ops_path=None) -> None:
 
     # ack は写真の一致より先に適用する (配信済みを消してから差分を
     # 取ると、消えた分の再アップロードが起きない)。
+    acks_n = 0
     res = _gas_admin(url, secret, "acks")
     if res is not None:
         _gas_note_contact(data_dir, res.get("last_activity"))
-        _gas_apply_acks(data_dir, spool_dir, res.get("acks") or [])
+        pending = res.get("acks") or []
+        acks_n = len(pending)
+        _gas_apply_acks(data_dir, spool_dir, pending)
+
+    remote_bins = [n for n in remote if _SPOOL_BIN_RE.search(n)]
+    status = {"ok": True, "remote_bins": len(remote_bins),
+              "remote_files": len(remote), "acks_drained": acks_n,
+              "activity": lst.get("activity") or {},
+              "last_activity": lst.get("last_activity") or 0,
+              "puts": 0, "deletes": 0, "puts_pending": 0}
 
     ops = load_ops_settings(ops_path) if ops_path else {}
     if ops.get("delivery_mode") == "push":
-        return  # Pull を使わない構成では写真を一致させない
+        # Pull を使わない構成では写真を一致させない
+        _gas_write_status(data_dir, **status)
+        return
 
     desired = _gas_desired(spool_dir)
-    for name in sorted(desired):
-        data = fetch_bytes_with_fallback(desired[name])
-        if data is None:
-            continue
-        md5 = hashlib.md5(data).hexdigest()
-        r = remote.get(name)
-        if r and str(r.get("md5") or "") == md5:
-            continue
-        if _gas_admin(url, secret, "put", name=name,
-                      data_b64=base64.b64encode(data).decode("ascii")):
-            print(f"  gas: put {name} ({len(data)} bytes)")
+
+    # v1.57 (A): 削除は put より先に行う (大量の put が残って
+    # いても、配信済みの削除が後ろに並ばないように)。
+    # 削除は「対象が 1 件以上ある」ときだけ行う (スプールパスの
+    # 誤設定でフォルダを空にする事故を防ぐ)。
+    if desired or not remote_bins:
+        for name in remote_bins:
+            if name not in desired:
+                if _gas_admin(url, secret, "delete", name=name):
+                    status["deletes"] += 1
+                    print(f"  gas: delete {name}")
 
     fav = _gas_favorites_body(data_dir)
     r = remote.get("favorites.txt")
@@ -5793,19 +5853,30 @@ def gas_mirror_tick(data_dir: Path, spool_dir, ops_path=None) -> None:
                       data_b64=base64.b64encode(fav).decode("ascii")):
             print("  gas: put favorites.txt")
 
-    # 削除は「対象が 1 件以上ある」ときだけ行う (スプールパスの
-    # 誤設定でフォルダを空にする事故を防ぐ)。
-    remote_bins = [n for n in remote if _SPOOL_BIN_RE.search(n)]
-    if desired or not remote_bins:
-        for name in remote_bins:
-            if name not in desired:
-                if _gas_admin(url, secret, "delete", name=name):
-                    print(f"  gas: delete {name}")
+    # put は 1 tick あたり上限まで (残りは次の tick で続きを送る)。
+    todo = []
+    for name in sorted(desired):
+        r = remote.get(name)
+        data = fetch_bytes_with_fallback(desired[name])
+        if data is None:
+            continue
+        md5 = hashlib.md5(data).hexdigest()
+        if r and str(r.get("md5") or "") == md5:
+            continue
+        todo.append((name, data))
+    status["puts_pending"] = max(0, len(todo) - GAS_PUT_MAX_PER_TICK)
+    for name, data in todo[:GAS_PUT_MAX_PER_TICK]:
+        if _gas_admin(url, secret, "put", name=name,
+                      data_b64=base64.b64encode(data).decode("ascii")):
+            status["puts"] += 1
+            print(f"  gas: put {name} ({len(data)} bytes)")
+    _gas_write_status(data_dir, **status)
 
 
 def gas_mirror_loop(data_dir: Path, spool_dir, ops_path=None) -> None:
     """ランナーがスレッドで回す常駐ループ (60 秒間隔)。"""
     noted = False
+    notified_for = None  # 通知済みの fail_since (v1.57、C)
     while True:
         try:
             if _gas_config() is not None and not noted:
@@ -5814,6 +5885,33 @@ def gas_mirror_loop(data_dir: Path, spool_dir, ops_path=None) -> None:
             gas_mirror_tick(data_dir, spool_dir, ops_path)
         except Exception as e:
             print(f"[gas] tick error: {e}", flush=True)
+            try:
+                _gas_write_status(data_dir, ok=False, error=str(e))
+            except Exception:
+                pass
+        # v1.57 (C): 30 分以上連続で失敗したら Webhook へ 1 回通知
+        # し、復旧時にも 1 回知らせる (通知先未設定なら無害に失敗)。
+        try:
+            st = load_json_file(data_dir / GAS_STATUS_NAME, {}) or {}
+            if st.get("ok"):
+                if notified_for is not None:
+                    discord_notify(
+                        "", "【EPD】GASミラーが復旧しました。"
+                        "写真の GAS 配信を再開しています。")
+                    notified_for = None
+            else:
+                fs = st.get("fail_since")
+                if (fs and time.time() - float(fs) >= 1800
+                        and notified_for != fs):
+                    mins = int((time.time() - float(fs)) // 60)
+                    discord_notify(
+                        "", f"【EPD】GASミラーが {mins} 分以上失敗して"
+                        "います。GAS 側の写真配信が止まっています"
+                        f"（{st.get('error') or '到達不可'}）。"
+                        "合言葉と GAS のデプロイ状態を確認してください。")
+                    notified_for = fs
+        except Exception:
+            pass
         time.sleep(60)
 
 
@@ -5843,6 +5941,8 @@ def main():
                          "{\"role\": \"standby\"} の間は配信サイクルを休止する "
                          "(主系/待機系のフェイルオーバー用)")
     ap.add_argument("--limit", type=int, default=20, help="1回で処理する最大枚数 (既定20)")
+    ap.add_argument("--spool-limit", type=int, default=0,
+                    help="未配信スプールの上限 (ファイル数、0=無制限。運用設定 spool_limit が優先)")
     ap.add_argument("--out-dir", help="ESP32へ送らず .bin とプレビューPNGを保存する (動作確認用)")
     ap.add_argument("--token", default="", help="ファーム側トークン (X-API-Token)")
     ap.add_argument("--batch", action="store_true",
@@ -6360,6 +6460,25 @@ def main():
         else:
             targets = [(c[0], c[1], c[2], c[3]) for c in unsent][: eff_limit]
             print(f"new items: {len(unsent)} (process up to {eff_limit}), videos skipped: {n_video_skip}")
+        # v1.57: 未配信スプールの総量上限 (spool_limit)。上限以上
+        # 溜まっている間は新規変換 (通常・端末別・プル変種のすべて)
+        # を止め、配信だけを続ける。捌ければ次のサイクルから自動で
+        # 再開する。0 は無制限。
+        eff_spool_limit = 0
+        try:
+            eff_spool_limit = int(ops.get("spool_limit",
+                                          args.spool_limit) or 0)
+        except (TypeError, ValueError):
+            eff_spool_limit = 0
+        spool_capped = False
+        if eff_spool_limit > 0:
+            n_spool = spool_bin_count(args.out_dir)
+            if n_spool >= eff_spool_limit:
+                spool_capped = True
+                targets = []
+                print(f"  spool limit: {n_spool} files >= "
+                      f"{eff_spool_limit}; new conversions paused "
+                      f"this cycle")
 
         def load_image(kind, src):
             if kind == "video_file":
@@ -6542,7 +6661,7 @@ def main():
         # 既定アルバムの候補から個別に変換して送る。候補の並び・上限・
         # mix の扱いは通常サイクルと同じ規則。seen は端末プレフィックス
         # 付きの端末別設定キーで記録する。
-        if do_push:
+        if do_push and not spool_capped:
             for raw, url, dpanel in devs:
                 if raw in push_skip:
                     continue  # v1.53: 判定窓以内に Pull 済み
@@ -6631,7 +6750,7 @@ def main():
         # seen は Push と同じ「端末||写真キー|端末別設定キー」形式
         # (端末部分は device_id) で記録する。1サイクル1端末あたりの
         # 生成上限は eff_limit に準じる。
-        if do_pull:
+        if do_pull and not spool_capped:
             pull_ids = []
             for _n, rec in heartbeats.items():
                 _d = (rec or {}).get("data") or {}

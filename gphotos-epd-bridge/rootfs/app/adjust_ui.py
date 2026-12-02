@@ -439,6 +439,8 @@ OPS_UI_SCHEMA = {
                          "min": 5, "max": 10080},
     "limit_per_cycle": {"label": "1サイクルの上限 (枚)", "kind": "range",
                         "min": 1, "max": 49},
+    "spool_limit": {"label": "未配信スプールの上限 (ファイル数、0=無制限)",
+                    "kind": "range", "min": 0, "max": 10000},
     "mode": {"label": "選択モード", "kind": "select",
              "options": ["new", "mix"],
              "labels": {"new": "new (未送信を順に)",
@@ -478,13 +480,14 @@ OPS_UI_SCHEMA = {
     "alert_notify_service": {"label": "失敗通知のサービス名 (通知先)",
                              "kind": "text"},
 }
-OPS_UI_ORDER = ("interval_minutes", "limit_per_cycle", "mode",
+OPS_UI_ORDER = ("interval_minutes", "limit_per_cycle", "spool_limit", "mode",
                 "newest_per_cycle", "random_per_cycle", "burst_window_sec",
                 "delivery_mode", "panels",
                 "aspect", "fit", "orientation", "portrait_rotate",
                 "alert_after_failures", "alert_notify_service")
 # 運用設定が未設定のときに使う既定値 (base_cfg に無い場合のフォールバック)
-OPS_DEFAULTS = {"interval_minutes": 60, "limit_per_cycle": 5, "mode": "new",
+OPS_DEFAULTS = {"interval_minutes": 60, "limit_per_cycle": 5,
+                "spool_limit": 0, "mode": "new",
                 "newest_per_cycle": 3, "random_per_cycle": 2,
                 "burst_window_sec": 30, "delivery_mode": "pull",
                 "panels": ["gdep073e01", "gdeb0709e01"],
@@ -4273,6 +4276,8 @@ class AdjustUI:
                 "メイン画面の「デバイス登録」から追加してください")
         # フィードの自己到達性
         add("フィード", *self._setup_check_feed(reg))
+        # GAS ミラー (v1.57、B/D)
+        add("GASミラー", *self._setup_check_gas())
         # 証明書 (記録がある場合のみ)
         certs = {}
         try:
@@ -4331,6 +4336,64 @@ class AdjustUI:
             add("通知 Webhook", "info",
                 "未設定です（任意。障害時に通知を受けたい場合に設定します）")
         return out
+
+    def _setup_check_gas(self):
+        """GAS ミラーの状態 (v1.57、B/D)。ミラーが毎分書く
+        gas_status.json を読む。戻り値は (status, detail)。"""
+        st = {}
+        try:
+            raw = json.loads(bridge.read_text_with_fallback(
+                self.settings_path.parent / bridge.GAS_STATUS_NAME))
+            if isinstance(raw, dict):
+                st = raw
+        except Exception:
+            st = {}
+        if not st:
+            return ("info", "GASミラーの記録がありません"
+                    "（GAS連携を使わない構成では対象外です）")
+        now = time.time()
+        if not st.get("ok"):
+            since = float(st.get("fail_since") or st.get("ts") or now)
+            mins = max(0, int((now - since) // 60))
+            return ("ng", f"GASミラーが失敗しています（{mins} 分継続）"
+                    f": {st.get('error') or '到達不可'}")
+        age = now - float(st.get("ts") or now)
+        parts = [f"GAS側の写真 {st.get('remote_bins', 0)} 件"]
+        if st.get("puts_pending"):
+            parts.append(f"送信待ち {st['puts_pending']} 件")
+        if st.get("acks_drained"):
+            parts.append(f"直近の ack 回収 {st['acks_drained']} 件")
+        parts.append("最終成功 1分以内" if age < 60
+                     else f"最終成功 {int(age // 60)} 分前")
+        # 端末別の最終アクセス (D): スコープ (dv タグ) を端末名へ
+        act = st.get("activity") or {}
+        if isinstance(act, dict) and act:
+            names = {}
+            try:
+                hbs = bridge.load_heartbeats(
+                    self.settings_path.parent / bridge.HEARTBEATS_NAME)
+                for nm, rec in (hbs or {}).items():
+                    did = ((rec or {}).get("data") or {}).get("device_id")
+                    if did:
+                        names[bridge.device_variant_suffix(
+                            str(did))] = str(nm)
+            except Exception:
+                names = {}
+            seen = []
+            for scope, ms in sorted(act.items()):
+                if not scope:
+                    continue
+                tag = str(scope).split("-")[0]
+                label = names.get(tag, tag)
+                try:
+                    ago = max(0, int((now - float(ms) / 1000.0) // 60))
+                except (TypeError, ValueError):
+                    continue
+                seen.append(f"{label} {ago} 分前" if ago
+                            else f"{label} 1分以内")
+            if seen:
+                parts.append("端末の最終アクセス: " + "、".join(seen))
+        return ("ok", "、".join(parts))
 
     def _setup_check_feed(self, reg):
         """フィードの自己到達性 (v1.45)。自サーバーの
@@ -5144,7 +5207,7 @@ img, canvas { max-width: 100%; }
 <p class="note">配信: <a href="send">指定画像の送信 →</a> /
 <a href="firmware">ファームウェア登録・今すぐ送信 →</a><br>
 端末: <a href="history">通信履歴 →</a> /
-<a href="devcfg">端末設定の遠隔配信 →</a>__REMOTE_LINK__<br>
+<a href="devcfg">端末設定の遠隔配信 →</a>__REMOTE_LINK____GAS_LINK__<br>
 その他: <a href="settings-guide">設定項目の説明 →</a> /
 <a href="setup_check">初期設定チェック →</a>__ENV_LINK____UPDATE_LINK__ / バージョン __VERSION__</p>
 <details class="card">
@@ -5666,6 +5729,7 @@ function opsControl(key, item) {
   return wrap;
 }
 const OPS_GUIDE = { interval_minutes: "g-ops-cycle", limit_per_cycle: "g-ops-cycle",
+  spool_limit: "g-ops-cycle",
   mode: "g-ops-mode", newest_per_cycle: "g-ops-cycle", random_per_cycle: "g-ops-cycle",
   burst_window_sec: "g-ops-cycle", delivery_mode: "g-ops-delivery", panels: "g-ops",
   aspect: "g-ops-orient", fit: "g-ops-orient", orientation: "g-ops-orient",
@@ -7317,6 +7381,18 @@ def _self_update_section():
 結果は通信履歴に残ります。</p>
 <p><button class="btn btn-green" id="selfupdate">アドオンを最新版に更新</button></p>
 <p id="sustatus"></p>"""
+
+
+def _gas_settings_link() -> str:
+    """GAS 設定ページへのリンク (v1.57)。GAS_FEED_URL が環境変数に
+    あるときだけ返す (リンク先は GAS の設定画面 ?epd=settings)。"""
+    url = os.environ.get("GAS_FEED_URL", "").strip().rstrip("/")
+    if not url:
+        return ""
+    import html as _h
+    return (' /\n<a href="' + _h.escape(url, quote=True)
+            + '?epd=settings" target="_blank" rel="noopener">'
+            'GAS設定 →</a>')
 
 
 # サブページ共通のグループナビ (v1.44、WebUI整理)。相対リンクなので
@@ -9372,7 +9448,8 @@ def start_adjust_ui(port, album_urls, settings_path, token="", base_cfg=None, de
                         if ui.env_file is not None else "") \
                .replace("__REMOTE_LINK__",
                         ' /\n<a href="remote">リモート （連携先） →</a>'
-                        if ui.peer_url else "")
+                        if ui.peer_url else "") \
+               .replace("__GAS_LINK__", _gas_settings_link())
 
     # v1.35 (S1): X-Ingress-Path を信用してよい送信元。HA Ingress は
     # Supervisor (172.30.32.2) からのみ届く。それ以外は環境変数

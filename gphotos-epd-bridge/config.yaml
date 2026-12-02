@@ -1,5 +1,5 @@
 name: "Google Photos E-Paper Bridge"
-version: 1.56.0
+version: 1.57.0
 slug: "gphotos_epd_bridge"
 description: "Fetches photos from a Google Photos shared album (link sharing), converts them for the GDEP073E01 7-color e-paper (800x480) and uploads them to the ESP32 frame on the LAN."
 arch:
@@ -27,6 +27,7 @@ options:
   burst_window_sec: 30
   interval_minutes: 60
   limit_per_cycle: 5
+  spool_limit: 0
   mode: "new"
   aspect: "all"
   newest_per_cycle: 3
@@ -68,6 +69,7 @@ schema:
   burst_window_sec: int(0,3600)
   interval_minutes: int(5,10080)
   limit_per_cycle: int(1,49)
+  spool_limit: int(0,10000)
   mode: list(new|mix)
   aspect: list(all|portrait|landscape)
   newest_per_cycle: int(0,20)
