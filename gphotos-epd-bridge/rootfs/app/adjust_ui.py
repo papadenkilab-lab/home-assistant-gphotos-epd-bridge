@@ -8216,6 +8216,88 @@ load().catch(e => {
                .replace("__NAV__", NAV_SUB_HTML).replace("__VERSION__", "v" + bridge.VERSION).encode()
 
 
+_WXSTYLE_PREVIEW_CACHE = None
+
+
+def _wxstyle_previews_html() -> str:
+    """天気スタイル 5 種の見本画像 (v1.59)。サンプルの予報データで
+    実際の帯レンダラ (bridge.render_weather_strip) を通して描き、
+    data URI で返す。プロセス内で 1 回だけ生成して使い回す。"""
+    global _WXSTYLE_PREVIEW_CACHE
+    if _WXSTYLE_PREVIEW_CACHE is not None:
+        return _WXSTYLE_PREVIEW_CACHE
+    import base64 as _b64
+    import datetime as _dt
+    import io as _io
+
+    def day(off, code, kam, kpm, text, tmax, tmin, pop):
+        d = {"date": (_dt.date.today()
+                      + _dt.timedelta(days=off)).isoformat(),
+             "code": code, "kind_am": kam, "kind_pm": kpm,
+             "text": text, "tmax": tmax, "tmin": tmin, "pop": pop,
+             "tam": tmax, "tpm": tmax - 1, "tamin": tmin + 2,
+             "tpmin": tmin, "hours": []}
+        for h in range(24):
+            frac = max(0.0, 1.0 - abs(13 - h) / 9.0)
+            d["hours"].append({
+                "h": h, "kind": kam if h < 12 else kpm,
+                "night": h < 6 or h >= 18,
+                "temp": int(round(tmin + (tmax - tmin) * frac))})
+        return d
+
+    _all = [
+        day(0, 0, "sun", "sun", "晴れ", 17, 6, 0),
+        day(1, 61, "cloud", "rain", "曇りのち雨", 14, 5, 80),
+        day(2, 0, "sun", "sun", "晴れ", 18, 7, 0),
+        day(3, 95, "thunder", "rain", "雷雨のち雨", 15, 8, 60),
+        day(4, 45, "fog", "cloud", "霧のち曇り", 12, 4, 20),
+        day(5, 71, "snow", "snow", "雪", 2, -3, 70),
+        day(6, 3, "cloud", "sun_cloud", "曇り時々晴れ", 13, 5, 30),
+    ]
+    # 本番の予報データと同じ形: days は 2 日分、7 日分は week に分ける
+    wx = {"days": _all[:2],
+          "week": [{"date": d["date"], "code": d["code"],
+                    "kind": bridge.weather_icon_kind(d["code"]),
+                    "tmax": d["tmax"], "tmin": d["tmin"]}
+                   for d in _all]}
+    styles = [
+        ("classic", "従来 (アイコン+日本語)",
+         "日付・天気の日本語名・最高/最低気温・降水確率を 2 日分並べます"),
+        ("arrow", "カーブ矢印",
+         "前半→後半の天気の移り変わりをアイコン 2 つと矢印で、2 日分並べます"),
+        ("ampm", "午前・午後",
+         "今からの 12 時間 × 2 枠を、AM/PM のアイコンと気温で並べます"),
+        ("hourly", "1時間ごと",
+         "現在時刻から数時間分を、時刻とアイコンで並べます (夜の晴れは月)"),
+        ("weekly", "1週間",
+         "7 日分を曜日・アイコン・最高/最低気温のセルで並べます"),
+    ]
+    parts = []
+    for key, name, desc in styles:
+        try:
+            adj = dict(DEFAULT_PARAMS)
+            adj["weather_style"] = key
+            adj["weather_styles"] = [key]
+            img = bridge.render_weather_strip("gdep073e01", adj, wx,
+                                              height=72, width=480)
+            buf = _io.BytesIO()
+            img.save(buf, format="PNG")
+            uri = ("data:image/png;base64,"
+                   + _b64.b64encode(buf.getvalue()).decode("ascii"))
+            parts.append(
+                f'<div style="margin:10px 0"><b>{name}</b>'
+                f'<span class="note"> — {desc}</span><br>'
+                f'<img src="{uri}" width="480" height="72" alt="{name}" '
+                'style="max-width:100%;height:auto;border:1px solid #999;'
+                'background:#fff"></div>')
+        except Exception:
+            parts.append(f'<div style="margin:10px 0"><b>{name}</b>'
+                         f'<span class="note"> — {desc}'
+                         ' (見本画像を生成できませんでした)</span></div>')
+    _WXSTYLE_PREVIEW_CACHE = "".join(parts)
+    return _WXSTYLE_PREVIEW_CACHE
+
+
 def settings_guide_page(ui, ingress="") -> bytes:
     """設定項目の説明ページ (v1.32、⑨)。実装後の実挙動に合わせた
     静的な解説。項目ごとに「効き方・範囲 (全体/端末別)・注意点」を
@@ -8256,7 +8338,7 @@ td, th { padding: 3px 10px 3px 0; vertical-align: top; text-align: left; }
 <tr id="g-date"><td>撮影日を表示 / サイズ / 色</td><td>撮影日は変換時に画像へ焼き込まれます。サイズはデバイス別でも変えられます。</td></tr>
 <tr id="g-place"><td>撮影場所を表示</td><td>EXIF の GPS から逆引きした地名を撮影日の下に重ねます (GPS の無い写真では何も出ません)。</td></tr>
 <tr id="g-weather"><td>天気予報を表示 / 帯の位置・背景</td><td>予報は画面端の帯に表示され、帯そのものは端末側で写真に合成されます。位置と背景はデバイス別でも変えられます。予報の地域は住所でも指定できます: 住所を入力して「検索」を押すと候補 (地名と緯度経度) が出るので選び、「取得を確認」を押すと保存前に実際に予報が取得できるか (地名・座標・今日と明日の予報の要約) を確かめられます。確認できたら通常どおり保存してください。住所検索で見つからない場合は緯度経度を直接入力できます。デバイス別の地域 (デバイス別 天気の地域) も同じ手順です。</td></tr>
-<tr id="g-wxstyle"><td>天気の表示 (スタイル)</td><td>帯の見た目です。複数選ぶと帯の更新ごとに順番に切り替わります。デバイス別では1つだけ指定できます。</td></tr>
+<tr id="g-wxstyle"><td>天気の表示 (スタイル)</td><td>帯の見た目です。複数選ぶと帯の更新ごとに順番に切り替わります。デバイス別では1つだけ指定できます。__WXSTYLE_PREVIEWS__</td></tr>
 <tr id="g-band-size"><td>帯のサイズ / 予報の有効期限</td><td>サイズを変えると写真が一度だけ全件作り直し・送り直しになります。有効期限は帯ファイルの再送間隔にも連動し、端末はその値で鮮度を判定します。サイズはデバイス別でも変えられます。</td></tr>
 <tr id="g-overlay"><td>帯を写真に重ねる</td><td>OFF (既定) では帯の土台を予約し、写真は帯を除いた領域の中央に配置されます (上下の余白は均等)。ON では写真を全面に表示し、帯が写真の端に重なります。切り替えると写真が一度だけ全件作り直し・送り直しになります。</td></tr>
 <tr id="g-msg"><td>メッセージボード</td><td>ON の間、表示期間中のメッセージが天気の代わりに帯へ表示されます。対象端末はメッセージごとに選べます。</td></tr>
@@ -8313,7 +8395,8 @@ http / https で始まるものだけが受理されます。</p>
 デバイス別 表示設定の向きはさらにそれより優先されます。</p>
 </div>
 </body></html>"""
-    return html.replace("__NAV__", NAV_SUB_HTML).replace("__VERSION__", "v" + bridge.VERSION).encode()
+    return html.replace("__NAV__", NAV_SUB_HTML).replace("__VERSION__", "v" + bridge.VERSION) \
+               .replace("__WXSTYLE_PREVIEWS__", _wxstyle_previews_html()).encode()
 
 
 def setup_check_page(ui, ingress="") -> bytes:
