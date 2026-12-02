@@ -246,7 +246,7 @@ def adjust_image(img: Image.Image, brightness: int = 0, contrast: float = 1.0,
 # 0 バイトファイルだけが残った)、書き込み失敗時に書きかけの残骸を
 # 消す。プレビュー配信はフォールバック読み＋.bin からの再生成
 # (自己修復) になり、一覧は中身のあるプレビューだけを表示する。
-VERSION = "1.61.0"
+VERSION = "1.62.0"
 
 # ---------------- 自動調整 (v1.14) ----------------
 # 調整値 auto=True のとき、変換対象 (パネルサイズに組み立てた後・色調整の前)
@@ -5763,6 +5763,7 @@ def gas_mirror_tick(data_dir: Path, spool_dir, ops_path=None) -> None:
     if ops.get("delivery_mode") == "push":
         # Pull を使わない構成では写真を一致させない
         _gas_write_status(data_dir, **status)
+        _gas_comms_summary(data_dir, status)
         return
 
     desired = _gas_desired(spool_dir)
@@ -5776,6 +5777,7 @@ def gas_mirror_tick(data_dir: Path, spool_dir, ops_path=None) -> None:
             if name not in desired:
                 if _gas_admin(url, secret, "delete", name=name):
                     status["deletes"] += 1
+                    status.setdefault("first_del", name)
                     print(f"  gas: delete {name}")
 
     fav = _gas_favorites_body(data_dir)
@@ -5801,14 +5803,40 @@ def gas_mirror_tick(data_dir: Path, spool_dir, ops_path=None) -> None:
         if _gas_admin(url, secret, "put", name=name,
                       data_b64=base64.b64encode(data).decode("ascii")):
             status["puts"] += 1
+            status.setdefault("first_put", name)
             print(f"  gas: put {name} ({len(data)} bytes)")
     _gas_write_status(data_dir, **status)
+    _gas_comms_summary(data_dir, status)
+
+
+def _gas_comms_summary(data_dir: Path, status: dict) -> None:
+    """GAS ミラーの 1 tick 分の動きを通信履歴へまとめて記録する
+    (v1.62)。1 件ずつ記録すると大量同期で履歴が埋まるため、
+    種別ごとに 1 行のまとめにする。記録先は擬似デバイス "GAS"。"""
+    try:
+        puts = int(status.get("puts") or 0)
+        if puts:
+            d = f"{puts}件 (例: {status.get('first_put') or ''})"
+            if status.get("puts_pending"):
+                d += f" / 残り {status['puts_pending']} 件"
+            comms_record(data_dir, "GAS", "gas_put", True, d)
+        dels = int(status.get("deletes") or 0)
+        if dels:
+            comms_record(data_dir, "GAS", "gas_del", True,
+                         f"{dels}件 (例: {status.get('first_del') or ''})")
+        acks = int(status.get("acks_drained") or 0)
+        if acks:
+            comms_record(data_dir, "GAS", "gas", True,
+                         f"ack {acks} 件を取り込み")
+    except Exception:
+        pass
 
 
 def gas_mirror_loop(data_dir: Path, spool_dir, ops_path=None) -> None:
     """ランナーがスレッドで回す常駐ループ (60 秒間隔)。"""
     noted = False
     notified_for = None  # 通知済みの fail_since (v1.57、C)
+    prev_ok = None  # 履歴記録用: 前回見た ok (v1.62)
     while True:
         try:
             if _gas_config() is not None and not noted:
@@ -5825,6 +5853,17 @@ def gas_mirror_loop(data_dir: Path, spool_dir, ops_path=None) -> None:
         # し、復旧時にも 1 回知らせる (通知先未設定なら無害に失敗)。
         try:
             st = load_json_file(data_dir / GAS_STATUS_NAME, {}) or {}
+            # v1.62: 失敗の始まりと復旧を通信履歴へも残す (状態が
+            # 変わったときだけ。失敗中の毎分記録はしない)
+            ok_now = st.get("ok")
+            if ok_now is False and prev_ok is not False:
+                comms_record(data_dir, "GAS", "gas", False,
+                             str(st.get("error")
+                                 or "GAS に到達できません"))
+            elif ok_now is True and prev_ok is False:
+                comms_record(data_dir, "GAS", "gas", True, "復旧しました")
+            if ok_now is not None:
+                prev_ok = ok_now
             if st.get("ok"):
                 if notified_for is not None:
                     discord_notify(

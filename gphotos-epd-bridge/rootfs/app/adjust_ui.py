@@ -8465,6 +8465,8 @@ def history_page(ui, ingress="") -> bytes:
         "pull": "プル取得", "pull_ack": "プル表示ack",
         "band": "帯送信", "peer_op": "連携操作", "peer": "連携状態",
         "seen_reset": "配信済みリセット",
+        "gas_put": "GASへアップロード", "gas_del": "GASから削除",
+        "gas": "GASミラー",
     }
     view = ui.comms_view()
     devices = view.get("devices") or {}
@@ -8699,7 +8701,7 @@ table.hbsum td { border-bottom: none; padding: 2px 0; }
 <div class="card">
 <h2>端末との通信履歴</h2>
 <p class="note">__NAV__</p>
-<p class="note">ハートビート受信・Push送信・プル取得/表示ack・連携操作の記録です
+<p class="note">ハートビート受信・Push送信・プル取得/表示ack・連携操作・GASミラーの記録です
 (端末ごとに最新200件まで保持)。各端末の先頭には最新のハートビート要約と
 操作ボタンを表示します。出典が「HA」の行は連携先サーバーの記録です。
 端末ごとに開閉できます。</p>
@@ -8741,7 +8743,7 @@ table.hbsum td { border-bottom: none; padding: 2px 0; }
             f'{lwhen} {_html.escape(lkind)}</span></summary>')
         if hb:
             parts.append(hb_summary_html(hb[0], hb[1]))
-        if str(dev) not in ("サーバー間連携", "サーバー管理"):
+        if str(dev) not in ("サーバー間連携", "サーバー管理", "GAS"):
             parts.append(
                 f"<p class='hbbtns'><button class='forgetbtn' "
                 f"data-key='{_html.escape(str(dev), quote=True)}'>"
