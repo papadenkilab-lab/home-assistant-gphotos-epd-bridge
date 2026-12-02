@@ -5164,6 +5164,7 @@ details.card > summary::before { content: "▸ "; }
 details.card[open] > summary::before { content: "▾ "; }
 .btn { display: inline-block; padding: 8px 12px; text-decoration: none; border-radius: 4px; color: white; font-size: 14px; cursor: pointer; border: none; background: #2196F3; }
 .btn-green { background: #4CAF50; } .btn-gray { background: #888; } .btn-red { background: #f44336; }
+.btn-dirty { background: #e67e22 !important; }
 .btn.active { outline: 3px solid #90caf9; }
 .row { display: flex; align-items: center; gap: 10px; margin: 8px 0; }
 .row label { width: 130px; font-size: 14px; }
@@ -5210,7 +5211,7 @@ img, canvas { max-width: 100%; }
 <a href="devcfg">端末設定の遠隔配信 →</a>__REMOTE_LINK____GAS_LINK__<br>
 その他: <a href="settings-guide">設定項目の説明 →</a> /
 <a href="setup_check">初期設定チェック →</a>__ENV_LINK____UPDATE_LINK__ / バージョン __VERSION__</p>
-<details class="card">
+<details class="card" id="card_adjust">
 <summary>変換調整 (電子ペーパー表示プレビュー)</summary>
 <p class="note">スライダーを動かすとプレビューが更新されます。「既定に保存」で自動取得にも反映されます。</p>
 <div class="row"><label>自動調整</label><a class="qlink" href="settings-guide#g-auto" target="_blank" rel="noopener" title="この項目の説明を別タブで開く">?</a><input type="checkbox" id="auto">
@@ -5279,7 +5280,7 @@ img, canvas { max-width: 100%; }
 <p class="note">表示中のプレビューを選んだフレームへ送ります (Push 送信先だけが選べます)。</p>
 <p class="note" id="pvsendstatus"></p>
 </details>
-<details class="card">
+<details class="card" id="card_band">
 <summary>撮影日・天気帯の設定</summary>
 <div class="row"><label>撮影日を表示</label><a class="qlink" href="settings-guide#g-date" target="_blank" rel="noopener" title="この項目の説明を別タブで開く">?</a><input type="checkbox" id="date_stamp">
 <label style="width:auto">位置</label>
@@ -5323,6 +5324,8 @@ img, canvas { max-width: 100%; }
 <div class="row"><label>帯を写真に重ねる</label><a class="qlink" href="settings-guide#g-overlay" target="_blank" rel="noopener" title="この項目の説明を別タブで開く">?</a><input type="checkbox" id="band_overlay">
 <span class="note">ON にすると帯の土台 (無地) を予約せず写真を全面に表示し、帯は写真の端に重なって表示されます (既定は OFF で、従来どおり土台を用意します)</span></div>
 <p class="note">重ねる設定では、撮影日・撮影場所が帯と重なる位置にある場合、帯が表示されている間はその部分が帯に覆われます。ON/OFF を切り替えると、写真が一度だけ全件作り直し・送り直しになります。</p>
+<p><button class="btn btn-green" id="save2">この設定を既定に保存</button></p>
+<p id="status2"></p>
 </details>
 <details class="card">
 <summary>運用設定 (よく変更する項目)</summary>
@@ -5674,10 +5677,41 @@ $("preset_del").addEventListener("click", async () => {
     $("preset_status").textContent = `お気に入り「${name}」を削除しました`;
   }
 });
-$("save").addEventListener("click", async () => {
+async function saveSettings() {
   const r = await api("/api/settings", { params: params() });
-  $("status").textContent = r.ok ? "既定に保存しました。次の自動取得サイクルから反映されます" : "保存に失敗しました";
-});
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2, "0");
+  const mm = String(now.getMinutes()).padStart(2, "0");
+  const msg = r.ok ? `保存しました (${hh}:${mm})。次の自動取得サイクルから反映されます` : "保存に失敗しました";
+  $("status").textContent = msg;
+  const s2 = $("status2"); if (s2) s2.textContent = msg;
+  if (r.ok) clearSettingsDirty();
+}
+$("save").addEventListener("click", saveSettings);
+$("save2").addEventListener("click", saveSettings);
+// v1.58: 変換調整・帯設定のどちらかを変更したら、両カードの
+// 保存ボタンに「未保存」と分かる見た目を付ける。
+function markSettingsDirty() {
+  for (const id of ["save", "save2"]) {
+    const b = $(id); if (!b) continue;
+    b.classList.add("btn-dirty");
+    if (!b.dataset.dirty) { b.dataset.dirty = "1"; b.textContent = "この設定を既定に保存 (未保存の変更あり)"; }
+  }
+}
+function clearSettingsDirty() {
+  for (const id of ["save", "save2"]) {
+    const b = $(id); if (!b) continue;
+    b.classList.remove("btn-dirty");
+    if (b.dataset.dirty) { delete b.dataset.dirty; b.textContent = "この設定を既定に保存"; }
+  }
+}
+for (const cid of ["card_adjust", "card_band"]) {
+  const card = $(cid);
+  if (card) {
+    card.addEventListener("input", markSettingsDirty);
+    card.addEventListener("change", markSettingsDirty);
+  }
+}
 let opsItems = {}, opsBaseLabel = "";
 function opsControl(key, item) {
   const ctl = item.control, cur = item.value;
