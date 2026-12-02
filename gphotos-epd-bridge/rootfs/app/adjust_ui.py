@@ -557,7 +557,7 @@ DEFAULT_PARAMS = {"dither": "floyd", "strength": 1.0, "brightness": 0,
                   "weather": False, "weather_pos": "bottom",
                   "weather_bg": "white", "msg_board": False,
                   "band_overlay": False,
-                  "weather_style": "classic", "weather_styles": ["classic"],
+                  "weather_style": "arrow", "weather_styles": ["arrow"],
                   "band_height": 100,
                   "weather_valid_hours": 6,
                   "weather_lat": bridge.WEATHER_DEFAULT_LAT,
@@ -610,9 +610,9 @@ def sanitize(params: dict, base_cfg: dict) -> dict:
     if p["weather_bg"] not in ("white", "black"):
         p["weather_bg"] = "white"
     # v1.30: 天気帯の表示バリエーション・帯サイズ・予報の有効期限
-    if p["weather_style"] not in ("classic", "arrow", "ampm", "hourly",
+    if p["weather_style"] not in ("arrow", "ampm", "hourly",
                                    "weekly"):
-        p["weather_style"] = "classic"
+        p["weather_style"] = "arrow"
     # v1.30.1: 表示バリエーションの複数選択 (ローテーション)。
     # weather_styles が入力に実在した場合だけ採用し、それ以外は
     # 従来の単一値 weather_style から作る (DEFAULT_PARAMS の既定
@@ -622,7 +622,7 @@ def sanitize(params: dict, base_cfg: dict) -> dict:
     if isinstance(src.get("weather_styles"), list):
         for s in src["weather_styles"]:
             s = str(s)
-            if s in ("classic", "arrow", "ampm", "hourly", "weekly") \
+            if s in ("arrow", "ampm", "hourly", "weekly") \
                     and s not in styles:
                 styles.append(s)
     if not styles:
@@ -5303,7 +5303,7 @@ img, canvas { max-width: 100%; }
 <label style="width:auto">帯の背景</label>
 <select id="weather_bg"><option value="white">白</option><option value="black">黒</option></select></div>
 <div class="row"><label>天気の表示</label><a class="qlink" href="settings-guide#g-wxstyle" target="_blank" rel="noopener" title="この項目の説明を別タブで開く">?</a>
-<span id="weather_styles"><label style="width:auto"><input type="checkbox" class="wxstyle" value="classic"> 従来 (アイコン+日本語)</label><label style="width:auto"><input type="checkbox" class="wxstyle" value="arrow"> カーブ矢印</label><label style="width:auto"><input type="checkbox" class="wxstyle" value="ampm"> 午前・午後</label><label style="width:auto"><input type="checkbox" class="wxstyle" value="hourly"> 1時間ごと</label><label style="width:auto"><input type="checkbox" class="wxstyle" value="weekly"> 1週間</label></span>
+<span id="weather_styles"><label style="width:auto"><input type="checkbox" class="wxstyle" value="arrow"> 今日明日</label><label style="width:auto"><input type="checkbox" class="wxstyle" value="ampm"> 午前・午後</label><label style="width:auto"><input type="checkbox" class="wxstyle" value="hourly"> 1時間ごと</label><label style="width:auto"><input type="checkbox" class="wxstyle" value="weekly"> 1週間</label></span>
 <span class="note">複数選ぶと帯の更新ごとに順番に切り替わります</span></div>
 <div class="row"><label>帯の調整</label><a class="qlink" href="settings-guide#g-band-size" target="_blank" rel="noopener" title="この項目の説明を別タブで開く">?</a>
 <label style="width:auto">帯のサイズ</label><input type="range" id="band_height" min="50" max="200" step="5" value="100" style="flex:0 0 110px"><span class="val" id="band_height_v"></span>
@@ -5436,8 +5436,8 @@ function params() {
     weather: $("weather").checked, weather_pos: $("weather_pos").value,
     weather_bg: $("weather_bg").value, msg_board: $("msg_board").checked,
     band_overlay: $("band_overlay").checked,
-    weather_styles: ["classic", "arrow", "ampm", "hourly", "weekly"].filter(v => document.querySelector('.wxstyle[value="' + v + '"]').checked),
-    weather_style: (document.querySelector(".wxstyle:checked") || {}).value || "classic",
+    weather_styles: ["arrow", "ampm", "hourly", "weekly"].filter(v => document.querySelector('.wxstyle[value="' + v + '"]').checked),
+    weather_style: (document.querySelector(".wxstyle:checked") || {}).value || "arrow",
     band_height: parseInt($("band_height").value),
     weather_valid_hours: parseInt($("weather_valid_hours").value) || 6,
     weather_lat: parseFloat($("weather_lat").value) || 35.6812,
@@ -5555,7 +5555,7 @@ function applyParams(p) {
   if (p.band_overlay !== undefined) $("band_overlay").checked = !!p.band_overlay;
   if (p.weather_pos) $("weather_pos").value = p.weather_pos;
   if (p.weather_bg) $("weather_bg").value = p.weather_bg;
-  const wstyles = (p.weather_styles && p.weather_styles.length) ? p.weather_styles : [p.weather_style || "classic"];
+  const wstyles = (p.weather_styles && p.weather_styles.length) ? p.weather_styles : [p.weather_style || "arrow"];
   document.querySelectorAll(".wxstyle").forEach(c => { c.checked = wstyles.includes(c.value); });
   if (p.band_height !== undefined) $("band_height").value = p.band_height;
   if (p.weather_valid_hours !== undefined) $("weather_valid_hours").value = p.weather_valid_hours;
@@ -6072,7 +6072,7 @@ const DEVSET_FIELDS = [
   ["fit", "はめ込み", [["blur", "ぼかし背景"], ["fit", "白背景フィット"], ["crop", "切り抜き"]]],
   ["weather_pos", "帯の位置", [["top", "上端"], ["bottom", "下端"]]],
   ["weather_bg", "帯の背景", [["white", "白"], ["black", "黒"]]],
-  ["weather_style", "帯のスタイル", [["classic", "従来"], ["arrow", "カーブ矢印"], ["ampm", "午前・午後"], ["hourly", "1時間ごと"], ["weekly", "1週間"]]],
+  ["weather_style", "帯のスタイル", [["arrow", "今日明日"], ["ampm", "午前・午後"], ["hourly", "1時間ごと"], ["weekly", "1週間"]]],
 ];
 function renderDevSettings(j) {
   const wrap = $("devsettings");
@@ -8261,10 +8261,8 @@ def _wxstyle_previews_html() -> str:
                     "tmax": d["tmax"], "tmin": d["tmin"]}
                    for d in _all]}
     styles = [
-        ("classic", "従来 (アイコン+日本語)",
-         "日付・天気の日本語名・最高/最低気温・降水確率を 2 日分並べます"),
-        ("arrow", "カーブ矢印",
-         "前半→後半の天気の移り変わりをアイコン 2 つと矢印で、2 日分並べます"),
+        ("arrow", "今日明日",
+         "GAS 側の帯と同じ形式です。今日と明日の 2 日分を、合成アイコン・曜日付きの日付・℃付きの最高/最低気温・降水確率で並べます"),
         ("ampm", "午前・午後",
          "今からの 12 時間 × 2 枠を、AM/PM のアイコンと気温で並べます"),
         ("hourly", "1時間ごと",

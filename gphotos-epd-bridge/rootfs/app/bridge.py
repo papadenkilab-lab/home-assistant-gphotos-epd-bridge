@@ -246,7 +246,7 @@ def adjust_image(img: Image.Image, brightness: int = 0, contrast: float = 1.0,
 # 0 バイトファイルだけが残った)、書き込み失敗時に書きかけの残骸を
 # 消す。プレビュー配信はフォールバック読み＋.bin からの再生成
 # (自己修復) になり、一覧は中身のあるプレビューだけを表示する。
-VERSION = "1.59.0"
+VERSION = "1.60.0"
 
 # ---------------- 自動調整 (v1.14) ----------------
 # 調整値 auto=True のとき、変換対象 (パネルサイズに組み立てた後・色調整の前)
@@ -1957,13 +1957,6 @@ def _wx_half_kind(codes) -> str | None:
     return max(counts, key=lambda k: (counts[k], WX_KIND_SEVERITY[k]))
 
 
-def _icon2_layout(icon_s):
-    """時間変化の2アイコン並び: (1個の一辺, 間隔, 合計幅)。"""
-    s2 = max(8, int(icon_s * 0.68))
-    gap = max(2, int(icon_s * 0.08))
-    return s2, gap, s2 * 2 + gap
-
-
 def _wx_date_label(d: dict) -> str:
     """日のラベル。date (ISO形式) があれば「11/24(火)」、無ければ
     従来の label (今日/明日) にフォールバックする。"""
@@ -1977,34 +1970,45 @@ def _wx_date_label(d: dict) -> str:
     return str(d.get("label", "") or "")
 
 
-def _icon_cloud(dr, x, y, s, fg):
-    """雲を (x, y, s) の箱に描く。灰色の塗りに fg 色の輪郭。"""
-    lw = max(1, round(s / 14))
-    parts = [  # (x0, y0, x1, y1) 楕円と底の矩形で雲の形を作る
-        (x + 0.08 * s, y + 0.40 * s, x + 0.56 * s, y + 0.76 * s),
-        (x + 0.36 * s, y + 0.20 * s, x + 0.92 * s, y + 0.76 * s),
+def _icon_cloud(dr, x, y, s, fg, fill=None):
+    """雲を (x, y) から幅 s の箱に描く (v1.60 で GAS 資産の画法に
+    統一)。高さは幅の 0.62 倍。塗りの上に黒い弧と底線で輪郭を付ける。
+    fill を変えると霧用の白雲になる。"""
+    if fill is None:
+        fill = WX_GRAY
+    w = s
+    h = w * 0.62
+    lw = max(1, round(w * 0.045))
+    parts = [
+        (x, y + h * 0.25, x + w * 0.45, y + h),
+        (x + w * 0.28, y, x + w * 0.78, y + h * 0.85),
+        (x + w * 0.55, y + h * 0.30, x + w, y + h),
     ]
-    rect = (x + 0.08 * s, y + 0.54 * s, x + 0.92 * s, y + 0.76 * s)
-    for (a, b, c, e) in parts:
-        dr.ellipse((a - lw, b - lw, c + lw, e + lw), fill=fg)
-    dr.rectangle((rect[0] - lw, rect[1], rect[2] + lw, rect[3] + lw), fill=fg)
-    for (a, b, c, e) in parts:
-        dr.ellipse((a, b, c, e), fill=WX_GRAY)
-    dr.rectangle(rect, fill=WX_GRAY)
+    for box in parts:
+        dr.ellipse(box, fill=fill)
+    dr.rectangle((x + w * 0.02, y + h * 0.55, x + w * 0.98, y + h * 0.98),
+                 fill=fill)
+    for box in parts:
+        dr.arc(box, 180, 360, fill=(0, 0, 0), width=lw)
+    dr.line((x + w * 0.01, y + h * 0.99, x + w * 0.99, y + h * 0.99),
+            fill=(0, 0, 0), width=lw)
 
 
 def _icon_sun(dr, cx, cy, r, fg):
-    """太陽を中心 (cx, cy)・半径 r で描く (赤色の円と光条、v1.20)。"""
-    lw = max(1, round(r / 5))
+    """太陽を中心 (cx, cy)・半径 r で描く (v1.60 で GAS 資産の画法に
+    統一: 赤い光条は黒の下地付き、円は赤の塗りに黒輪郭)。"""
+    w = max(1, round(r * 0.22))
+    halo = w + max(1, round(r * 0.12))
     for k in range(8):
         a = math.pi * k / 4
-        x0 = cx + (r * 1.25) * math.cos(a)
-        y0 = cy + (r * 1.25) * math.sin(a)
-        x1 = cx + (r * 1.65) * math.cos(a)
-        y1 = cy + (r * 1.65) * math.sin(a)
-        dr.line((x0, y0, x1, y1), fill=WX_RED, width=lw)
-    dr.ellipse((cx - r, cy - r, cx + r, cy + r), fill=WX_RED, outline=fg,
-               width=max(1, lw // 2))
+        x0 = cx + (r * 1.12) * math.cos(a)
+        y0 = cy + (r * 1.12) * math.sin(a)
+        x1 = cx + (r * 1.59) * math.cos(a)
+        y1 = cy + (r * 1.59) * math.sin(a)
+        dr.line((x0, y0, x1, y1), fill=(0, 0, 0), width=halo)
+        dr.line((x0, y0, x1, y1), fill=WX_RED, width=w)
+    dr.ellipse((cx - r, cy - r, cx + r, cy + r), fill=WX_RED,
+               outline=(0, 0, 0), width=max(1, round(r * 0.16)))
 
 
 def _icon_moon(dr, cx, cy, r, fg):
@@ -2014,62 +2018,69 @@ def _icon_moon(dr, cx, cy, r, fg):
     bgc = (0, 0, 0) if fg == (255, 255, 255) else (255, 255, 255)
     lw = max(1, round(r / 6))
     dr.ellipse((cx - r, cy - r, cx + r, cy + r), fill=WX_YELLOW,
-               outline=fg, width=lw)
+               outline=(0, 0, 0), width=lw)
     cr = r * 0.84
     ccx, ccy = cx + r * 0.44, cy - r * 0.30
     dr.ellipse((ccx - cr, ccy - cr, ccx + cr, ccy + cr), fill=bgc)
 
 
 def draw_weather_icon(dr, kind, x, y, s, fg):
-    """天気アイコンを (x, y) から一辺 s の箱に描く。色はパレット実色。"""
-    lw = max(1, round(s / 14))
+    """天気アイコンを (x, y) から一辺 s の箱に描く。色はパレット実色。
+    v1.60 で GAS 側のアイコン資産 (256px 画法) の配置・輪郭に統一
+    した: 黒い輪郭とハロー付き、霧は白雲に黒の 3 本線、雷は黒縁の
+    黄色い稲妻、雨粒は黒の下地付き。fg は月の背景推定にだけ使う。"""
     if kind == "sun":
-        _icon_sun(dr, x + s / 2, y + s / 2, s * 0.26, fg)
+        _icon_sun(dr, x + s * 0.5, y + s * 0.5, s * 0.227, fg)
     elif kind == "moon":
         _icon_moon(dr, x + s / 2, y + s / 2, s * 0.32, fg)
     elif kind == "moon_cloud":
         _icon_moon(dr, x + s * 0.34, y + s * 0.32, s * 0.21, fg)
-        _icon_cloud(dr, x + s * 0.18, y + s * 0.30, s * 0.78, fg)
+        _icon_cloud(dr, x + s * 0.24, y + s * 0.42, s * 0.70, fg)
     elif kind == "sun_cloud":
-        _icon_sun(dr, x + s * 0.34, y + s * 0.32, s * 0.17, fg)
-        _icon_cloud(dr, x + s * 0.18, y + s * 0.30, s * 0.78, fg)
+        _icon_sun(dr, x + s * 0.344, y + s * 0.328, s * 0.156, fg)
+        _icon_cloud(dr, x + s * 0.242, y + s * 0.461, s * 0.703, fg)
     elif kind == "cloud":
-        _icon_cloud(dr, x + s * 0.05, y + s * 0.12, s * 0.9, fg)
+        _icon_cloud(dr, x + s * 0.109, y + s * 0.227, s * 0.781, fg)
     elif kind == "rain":
-        _icon_cloud(dr, x + s * 0.05, y - s * 0.06, s * 0.9, fg)
-        for fx in (0.28, 0.50, 0.72):
-            dr.line((x + fx * s, y + s * 0.78, x + (fx - 0.08) * s,
-                     y + s * 0.97), fill=WX_BLUE, width=lw + 1)
+        _icon_cloud(dr, x + s * 0.148, y + s * 0.070, s * 0.703, fg)
+        for fx in (0.273, 0.5, 0.727):
+            dr.line((x + fx * s, y + s * 0.695, x + (fx - 0.078) * s,
+                     y + s * 0.906), fill=(0, 0, 0),
+                    width=max(1, round(s * 0.066)))
+            dr.line((x + fx * s, y + s * 0.695, x + (fx - 0.078) * s,
+                     y + s * 0.906), fill=WX_BLUE,
+                    width=max(1, round(s * 0.039)))
     elif kind == "snow":
-        _icon_cloud(dr, x + s * 0.05, y - s * 0.06, s * 0.9, fg)
-        for fx in (0.28, 0.50, 0.72):
-            cx, cy, r = x + fx * s, y + s * 0.88, s * 0.07
+        _icon_cloud(dr, x + s * 0.148, y + s * 0.070, s * 0.703, fg)
+        for fx in (0.273, 0.5, 0.727):
+            cx, cy, r = x + fx * s, y + s * 0.8125, s * 0.066
             for (dx, dy) in ((1, 0), (0.5, 0.87), (0.5, -0.87)):
                 dr.line((cx - dx * r, cy - dy * r, cx + dx * r, cy + dy * r),
-                        fill=WX_BLUE, width=lw)
+                        fill=WX_BLUE, width=max(1, round(s * 0.031)))
     elif kind == "thunder":
-        _icon_cloud(dr, x + s * 0.05, y - s * 0.06, s * 0.9, fg)
-        bx, by = x + s * 0.52, y + s * 0.70
-        dr.polygon([(bx, by), (bx - s * 0.14, by + s * 0.18),
-                    (bx - s * 0.02, by + s * 0.18), (bx - s * 0.10, by + s * 0.32),
-                    (bx + s * 0.14, by + s * 0.12), (bx + s * 0.02, by + s * 0.12)],
-                   fill=WX_YELLOW)
+        _icon_cloud(dr, x + s * 0.148, y + s * 0.070, s * 0.703, fg)
+        pts = [(0.547, 0.625), (0.406, 0.906), (0.5, 0.906),
+               (0.4375, 1.0), (0.641, 0.734), (0.539, 0.734),
+               (0.625, 0.625)]
+        dr.polygon([(x + px * s, y + py * s) for (px, py) in pts],
+                   fill=WX_YELLOW, outline=(0, 0, 0),
+                   width=max(1, round(s * 0.027)))
     elif kind == "fog":
-        _icon_cloud(dr, x + s * 0.05, y - s * 0.10, s * 0.9, fg)
-        for fy in (0.82, 0.94):
-            dr.line((x + s * 0.18, y + fy * s, x + s * 0.82, y + fy * s),
-                    fill=fg, width=lw)
+        _icon_cloud(dr, x + s * 0.148, y + s * 0.031, s * 0.703, fg,
+                    fill=(255, 255, 255))
+        for fy in (0.711, 0.836, 0.906):
+            dr.line((x + s * 0.203, y + fy * s, x + s * 0.797, y + fy * s),
+                    fill=(0, 0, 0), width=max(1, round(s * 0.039)))
 
 
 def render_weather_strip(panel: str, adj: dict, wx: dict,
                          height: int | None = None,
                          width: int | None = None) -> Image.Image:
     """帯の画像 (パネル幅 x 帯高さ) を描く。表示バリエーションは
-    adj の weather_style (classic/arrow/ampm/hourly/weekly、既定
-    classic) で切り替える (v1.30)。classic は
-    「11/24(火) [アイコン] 雨 17℃/6℃ 雨100%」の並びで、最高気温は
-    赤、最低気温は青で描き、2日分を中央寄せで帯に収める (はみ出す
-    場合はフォントを自動縮小)。wx が無ければ土台 (無地) のまま。
+    adj の weather_style (arrow/ampm/hourly/weekly、既定 arrow)
+    で切り替える (v1.30)。arrow (今日明日) は GAS 側の帯と同じ
+    レイアウトで、合成アイコン + 日付・気温・降水確率を 2 日分
+    並べる。wx が無ければ土台 (無地) のまま。
     height を指定すると帯高さの代わりにその高さで描く (メッセージとの
     マージ表示で帯を上下に割るときに使う)。width を指定するとその幅で
     描く (回転帯を viewer 座標で組むとき、v1.31)。"""
@@ -2086,14 +2097,15 @@ def render_weather_strip(panel: str, adj: dict, wx: dict,
 
 
 # 天気帯の表示バリエーション (v1.30 / v1.30.1)
-WEATHER_STYLES = ("classic", "arrow", "ampm", "hourly", "weekly")
+WEATHER_STYLES = ("arrow", "ampm", "hourly", "weekly")
 
 
 def weather_style_list(adj) -> list:
     """選択中の表示バリエーション一覧。adj の weather_styles
     (リスト、v1.30.1 の複数選択) を優先し、無ければ従来の単一値
     weather_style を1要素のリストとして読む (互換)。不正な値と
-    重複は落とし、空なら ["classic"]。"""
+    重複は落とし、空なら ["arrow"]。v1.60 で廃止した classic は
+    保存済み設定に残っていても読み捨てる。"""
     out = []
     raw = (adj or {}).get("weather_styles")
     if isinstance(raw, (list, tuple)):
@@ -2102,8 +2114,8 @@ def weather_style_list(adj) -> list:
             if s in WEATHER_STYLES and s not in out:
                 out.append(s)
     if not out:
-        s = str((adj or {}).get("weather_style") or "classic")
-        out = [s if s in WEATHER_STYLES else "classic"]
+        s = str((adj or {}).get("weather_style") or "arrow")
+        out = [s if s in WEATHER_STYLES else "arrow"]
     return out
 
 
@@ -2123,9 +2135,9 @@ def _draw_weather_styled(dr, avail_w: int, sh: int, wx: dict, adj: dict,
                          x0: int, y0: int, fg, now: float | None = None):
     """天気の内容を (x0, y0) から幅 avail_w・高さ sh の箱に描く。
     adj の weather_style でバリエーションを選び、必要なデータが
-    無い・箱に収まらない場合は classic (従来表示) にフォールバック
-    する (v1.30)。weather_style が単一値でない場合 (複数選択の
-    プレビュー等) は選択リストの先頭を使う。実際に配信する帯では
+    無い・箱に収まらない場合は今日明日式 (arrow) にフォールバック
+    する。weather_style が単一値でない場合 (複数選択のプレビュー
+    等) は選択リストの先頭を使う。実際に配信する帯では
     band_file_build が生成時刻から選んだスタイルを weather_style
     に入れて渡す (v1.30.1)。"""
     style = str((adj or {}).get("weather_style") or "")
@@ -2134,7 +2146,7 @@ def _draw_weather_styled(dr, avail_w: int, sh: int, wx: dict, adj: dict,
     days = (wx or {}).get("days") or []
     drawn = False
     if style == "arrow":
-        drawn = _draw_weather_arrow(dr, avail_w, sh, days, x0, y0, fg)
+        drawn = _draw_weather_today(dr, avail_w, sh, days, x0, y0, fg)
     elif style == "ampm":
         drawn = _draw_weather_ampm(dr, avail_w, sh, days, x0, y0, fg,
                                    now=now)
@@ -2143,8 +2155,8 @@ def _draw_weather_styled(dr, avail_w: int, sh: int, wx: dict, adj: dict,
                                      now=now)
     elif style == "weekly":
         drawn = _draw_weather_weekly(dr, avail_w, sh, wx, x0, y0, fg)
-    if not drawn:
-        _draw_weather_content(dr, avail_w, sh, days, x0, y0, fg)
+    if not drawn and style != "arrow":
+        _draw_weather_today(dr, avail_w, sh, days, x0, y0, fg)
 
 
 def _wx_text_w(dr, text, font) -> int:
@@ -2168,116 +2180,113 @@ def _wx_draw_temp_pair(dr, x, ty, d, font, fg):
     return x
 
 
-def _draw_weather_arrow(dr, avail_w, sh, days, x0, y0, fg) -> bool:
-    """カーブ矢印式 (v1.30 / v1.30.1): 今日・明日の2日分を並べ、
-    各日は「日付 + 前半アイコン →(小さいカーブ矢印)→ 後半アイコン
-    + 気温 (最高/最低)」。日本語の天気名は出さない。前半・後半が
-    同じ (または時間別データが無い) 日はアイコン1つで描く。幅に
-    収まらない場合はアイコンとフォントを縮小して2日分を維持し、
-    それでも収まらなければ False (classic にフォールバック)。"""
-    groups = []
-    for d in (days or [])[:2]:
-        kam = d.get("kind_am") or weather_icon_kind(d.get("code"))
-        kpm = d.get("kind_pm") or weather_icon_kind(d.get("code"))
-        if kam is None and kpm is None:
-            continue
-        groups.append((d, kam, kpm))
+def _wx_icon_spec(d):
+    """1 日分のアイコン構成を GAS 側 (wxIconSpec_) と同じ規則で決める。
+    (kind,) = 単独アイコン、(a, b, "arrow") = 前半→後半の変化、
+    (a, b, "slash") = 時々 (晴れ時々曇り)。"""
+    kam, kpm = d.get("kind_am"), d.get("kind_pm")
+    if kam in WX_KIND_JA and kpm in WX_KIND_JA and kam != kpm:
+        return (kam, kpm, "arrow")
+    try:
+        code = int(d.get("code"))
+    except (TypeError, ValueError):
+        code = None
+    if code == 2:
+        return ("sun", "cloud", "slash")
+    kind = kam if kam in WX_KIND_JA else weather_icon_kind(code)
+    if kind is None and kpm in WX_KIND_JA:
+        kind = kpm
+    return (kind,) if kind else ()
+
+
+def _wx_draw_spec_icon(dr, spec, bx, by, b, fg):
+    """アイコン構成 (spec) を (bx, by) から一辺 b の箱に描く。
+    合成時は GAS 側 (wxPlaceIcons_) と同じ配置: 前半を左上に 0.60b、
+    後半を右下に 0.60b、区切り (矢印/スラッシュ) を中央に 0.66b。"""
+    if not spec:
+        return
+    if len(spec) == 1:
+        draw_weather_icon(dr, spec[0], bx, by, b, fg)
+        return
+    ka, kb, sep = spec
+    mini = b * 0.60
+    draw_weather_icon(dr, ka, bx, by, mini, fg)
+    draw_weather_icon(dr, kb, bx + b * 0.40, by + b * 0.40, mini, fg)
+    sx, sy, ss = bx + b * 0.17, by + b * 0.17, b * 0.66
+    halo = max(2, round(b * 0.077))
+    core = max(1, round(b * 0.039))
+    if sep == "slash":
+        p0 = (sx + ss * 0.617, sy + ss * 0.305)
+        p1 = (sx + ss * 0.383, sy + ss * 0.695)
+        dr.line((p0, p1), fill=(255, 255, 255), width=halo)
+        dr.line((p0, p1), fill=(0, 0, 0), width=core)
+    else:  # arrow: 左上→右下の直線矢印 (GAS 資産の画法)
+        p0 = (sx + ss * 0.344, sy + ss * 0.344)
+        p1 = (sx + ss * 0.625, sy + ss * 0.625)
+        dr.line((p0, p1), fill=(255, 255, 255), width=halo)
+        dr.line((p0, p1), fill=(0, 0, 0), width=core)
+        dr.polygon([(sx + ss * 0.656, sy + ss * 0.5),
+                    (sx + ss * 0.656, sy + ss * 0.672),
+                    (sx + ss * 0.484, sy + ss * 0.672)], fill=(0, 0, 0))
+
+
+def _draw_weather_today(dr, avail_w, sh, days, x0, y0, fg) -> bool:
+    """今日明日式 (v1.60、旧カーブ矢印を GAS 側の帯に完全準拠させて
+    改名): 今日・明日の 2 日分を半分ずつ並べ、各日は「合成アイコン
+    + 日付 (M/D（曜）) / 最高℃・最低℃・降水確率」の GAS 帯と同じ
+    レイアウト。日本語の天気名は出さない。日が無ければ False。"""
+    groups = [d for d in (days or [])[:2]]
     if not groups:
         return False
+    cell_w = avail_w / 2
+    b = sh * 0.88
+    font_d = _load_font_cjk(max(8, int(sh * 0.278)))
+    size_t = max(8, int(sh * 0.231))
 
-    def _date_txt(d):
+    def _temp_segs(d, font):
+        segs = []
+        if d.get("tmax") is not None and d.get("tmin") is not None:
+            segs += [(f"{d['tmax']}℃", WX_RED), ("/", fg),
+                     (f"{d['tmin']}℃", WX_BLUE)]
+        if d.get("pop") is not None:
+            segs.append((f" 雨{d['pop']}%", fg))
+        return segs
+
+    def _segs_w(segs, font):
+        return sum(_wx_text_w(dr, t, font) for t, _c in segs)
+
+    # 気温行がセルの文字幅に収まるまでフォントを縮小する
+    text_w_max = cell_w - sh * 0.95 - 4
+    font_t = _load_font_cjk(size_t)
+    while size_t > 8 and any(
+            _segs_w(_temp_segs(d, font_t), font_t) > text_w_max
+            for d in groups):
+        size_t = int(size_t * 0.9)
+        font_t = _load_font_cjk(size_t)
+    bb1 = dr.textbbox((0, 0), "Hg", font=font_d)
+    bb2 = dr.textbbox((0, 0), "Hg", font=font_t)
+    h1, h2 = bb1[3] - bb1[1], bb2[3] - bb2[1]
+    gap = max(1, int(sh * 0.05))
+    ty1 = y0 + (sh - (h1 + gap + h2)) // 2 - bb1[1]
+    ty2 = ty1 + bb1[1] + h1 + gap - bb2[1]
+    for i, d in enumerate(groups):
+        cell_x = x0 + i * cell_w
+        _wx_draw_spec_icon(dr, _wx_icon_spec(d),
+                           cell_x + sh * 0.02, y0 + sh * 0.06, b, fg)
+        tx = cell_x + sh * 0.95
+        label = ""
         if d.get("date"):
             try:
                 dt = datetime.date.fromisoformat(str(d["date"])[:10])
-                return f"{dt.month}/{dt.day}"
+                label = f"{dt.month}/{dt.day}（{WEEKDAY_JA[dt.weekday()]}）"
             except Exception:
-                return ""
-        return ""
-
-    def _layout(f):
-        icon_s = max(8, int(sh * 0.80 * f))
-        font_t = _load_font_cjk(max(8, int(sh * 0.40 * f)))
-        font_d = _load_font_cjk(max(8, int(sh * 0.28 * f)))
-        gap = max(3, int(sh * 0.14 * f))
-        arrow_w = int(icon_s * 0.62)
-        total = group_gap * (len(groups) - 1)
-        for d, kam, kpm in groups:
-            w = 0
-            if _date_txt(d):
-                w += _wx_text_w(dr, _date_txt(d), font_d) + gap
-            w += icon_s
-            if kam and kpm and kam != kpm:
-                w += gap + arrow_w + gap + icon_s
-            tw = 0
-            if d.get("tmax") is not None:
-                tw += _wx_text_w(dr, f"{d['tmax']}°", font_t)
-            if d.get("tmax") is not None and d.get("tmin") is not None:
-                tw += _wx_text_w(dr, "/", font_t)
-            if d.get("tmin") is not None:
-                tw += _wx_text_w(dr, f"{d['tmin']}°", font_t)
-            if tw:
-                w += gap + tw
-            total += w
-        return icon_s, font_t, font_d, gap, arrow_w, total
-
-    group_gap = max(8, int(sh * 0.45))
-    f = 1.0
-    icon_s, font_t, font_d, gap, arrow_w, total = _layout(f)
-    while total > avail_w - 8 and f > 0.3:
-        f *= 0.88
-        icon_s, font_t, font_d, gap, arrow_w, total = _layout(f)
-    if total > avail_w - 8:
-        return False
-    iy = y0 + (sh - icon_s) // 2
-    x = x0 + (avail_w - total) // 2
-    bb = dr.textbbox((0, 0), "Hg", font_d)
-    ty_d = y0 + (sh - (bb[3] - bb[1])) // 2 - bb[1]
-    bb = dr.textbbox((0, 0), "Hg", font_t)
-    ty_t = y0 + (sh - (bb[3] - bb[1])) // 2 - bb[1]
-    lw = max(1, round(sh * f * 0.035))
-    for gi, (d, kam, kpm) in enumerate(groups):
-        if gi:
-            x += group_gap
-        dtxt = _date_txt(d)
-        if dtxt:
-            dr.text((x, ty_d), dtxt, font=font_d, fill=fg)
-            x += _wx_text_w(dr, dtxt, font_d) + gap
-        two = bool(kam and kpm and kam != kpm)
-        kinds = [kam, kpm] if two else [kam or kpm]
-        for i, kind in enumerate(kinds):
-            draw_weather_icon(dr, kind, x, iy, icon_s, fg)
-            if two and i == 0:
-                # カーブ矢印 (v1.30.1 で小型化): アイコン間を上に
-                # 膨らむ二次ベジェ曲線 + 小さい矢じりで結ぶ
-                p0 = (x + icon_s + gap * 0.25, y0 + sh * 0.58)
-                p2 = (x + icon_s + arrow_w - gap * 0.25, y0 + sh * 0.58)
-                pc = ((p0[0] + p2[0]) / 2, y0 + sh * 0.10)
-                pts = []
-                for k in range(25):
-                    t = k / 24
-                    bx = (1 - t) ** 2 * p0[0] + 2 * (1 - t) * t * pc[0] \
-                        + t ** 2 * p2[0]
-                    by = (1 - t) ** 2 * p0[1] + 2 * (1 - t) * t * pc[1] \
-                        + t ** 2 * p2[1]
-                    pts.append((bx, by))
-                dr.line(pts, fill=fg, width=lw, joint="curve")
-                tx, tyv = pts[-1][0] - pts[-3][0], pts[-1][1] - pts[-3][1]
-                tl = math.hypot(tx, tyv) or 1.0
-                tx, tyv = tx / tl, tyv / tl
-                hl = sh * f * 0.15
-                tip = (pts[-1][0] + tx * hl * 0.4,
-                       pts[-1][1] + tyv * hl * 0.4)
-                b1 = (pts[-1][0] - tx * hl - tyv * hl * 0.5,
-                      pts[-1][1] - tyv * hl + tx * hl * 0.5)
-                b2 = (pts[-1][0] - tx * hl + tyv * hl * 0.5,
-                      pts[-1][1] - tyv * hl - tx * hl * 0.5)
-                dr.polygon([tip, b1, b2], fill=fg)
-                x += icon_s + gap + arrow_w + gap
-            else:
-                x += icon_s
-        if d.get("tmax") is not None or d.get("tmin") is not None:
-            x += gap
-            x = _wx_draw_temp_pair(dr, x, ty_t, d, font_t, fg)
+                label = ""
+        if label:
+            dr.text((tx, ty1), label, font=font_d, fill=fg)
+        x = tx
+        for t, c in _temp_segs(d, font_t):
+            dr.text((x, ty2), t, font=font_t, fill=c)
+            x += _wx_text_w(dr, t, font_t)
     return True
 
 
@@ -2288,7 +2297,7 @@ def _draw_weather_ampm(dr, avail_w, sh, days, x0, y0, fg,
     (12時以降) なら [今日PM, 明日AM]。各枠は「日付 (M/D) + AM/PM
     + アイコン + 最高/最低気温」。気温は時間別の前半/後半の最高
     (tam/tpm) と最低 (tamin/tpmin)。時間別データが無ければ False
-    (classic にフォールバック)。"""
+    (今日明日式にフォールバック)。"""
     if not days:
         return False
     now = time.time() if now is None else now
@@ -2509,85 +2518,6 @@ def _draw_weather_weekly(dr, avail_w, sh, wx, x0, y0, fg) -> bool:
             dr.text((tx, temp_y), s, font=font_t, fill=c)
             tx += _wx_text_w(dr, s, font_t)
     return True
-
-
-def _draw_weather_content(dr, avail_w: int, sh: int, days, x0: int, y0: int,
-                          fg):
-    """天気の内容 (日ごとの要素列) を (x0, y0) から幅 avail_w・高さ sh
-    の箱に中央寄せで描く。はみ出す場合はフォントを自動縮小する。"""
-    size = int(sh * 0.52)
-    while True:
-        font = _load_font_cjk(size)
-        icon_s = int(sh * 0.74)          # アイコンの一辺 (帯高さに比例)
-        icon_gap = max(2, int(size * 0.25))
-        day_gap = max(8, int(size * 0.9))
-        # 各日を要素列 (テキスト断片 or アイコン) に分解して幅を測る
-        day_elems = []
-        total = 0
-        for d in days:
-            elems = []
-            label = _wx_date_label(d)
-            if label:
-                elems.append(("t", f"{label} ", fg))
-            # 時間変化 (v1.20): 前半・後半の代表区分が違えば文言を
-            # 「晴れ後曇り」の形にし、アイコンも前半・後半の2つを
-            # 並べる。時間別データが無い日 (古いキャッシュ等) や
-            # 区分が同じ日は従来表示 (日別コードの単一アイコン)。
-            kam, kpm = d.get("kind_am"), d.get("kind_pm")
-            txt = str(d.get("text", "") or "")
-            if kam in WX_KIND_JA and kpm in WX_KIND_JA and kam != kpm:
-                elems.append(("i2", (kam, kpm), None))
-                txt = f"{WX_KIND_JA[kam]}後{WX_KIND_JA[kpm]}"
-            else:
-                kind = weather_icon_kind(d.get("code"))
-                if kind:
-                    elems.append(("i", kind, None))
-            if txt:
-                elems.append(("t", f" {txt}", fg))
-            if d.get("tmax") is not None and d.get("tmin") is not None:
-                elems.append(("t", f" {d['tmax']}℃", WX_RED))
-                elems.append(("t", "/", fg))
-                elems.append(("t", f"{d['tmin']}℃", WX_BLUE))
-            if d.get("pop") is not None:
-                elems.append(("t", f" 雨{d['pop']}%", fg))
-            wsum = 0
-            for e in elems:
-                if e[0] == "t":
-                    bb = dr.textbbox((0, 0), e[1], font=font)
-                    wsum += bb[2] - bb[0]
-                elif e[0] == "i2":
-                    wsum += _icon2_layout(icon_s)[2] + icon_gap
-                else:
-                    wsum += icon_s + icon_gap
-            day_elems.append((elems, wsum))
-            total += wsum
-        total += day_gap * (len(day_elems) - 1)
-        if total <= avail_w - 16 or size <= 10:
-            break
-        size = int(size * 0.9)
-    # 描画 (全体を中央寄せ、要素は縦中央)
-    bb = dr.textbbox((0, 0), "Hg", font=font)
-    th = bb[3] - bb[1]
-    ty = y0 + (sh - th) // 2 - bb[1]
-    iy = y0 + (sh - icon_s) // 2
-    x = x0 + (avail_w - total) // 2
-    for di, (elems, _w) in enumerate(day_elems):
-        if di:
-            x += day_gap
-        for e in elems:
-            if e[0] == "t":
-                dr.text((x, ty), e[1], font=font, fill=e[2])
-                bb2 = dr.textbbox((0, 0), e[1], font=font)
-                x += bb2[2] - bb2[0]
-            elif e[0] == "i2":
-                s2, gap2, w2 = _icon2_layout(icon_s)
-                y2 = iy + (icon_s - s2) // 2
-                draw_weather_icon(dr, e[1][0], x, y2, s2, fg)
-                draw_weather_icon(dr, e[1][1], x + s2 + gap2, y2, s2, fg)
-                x += w2 + icon_gap
-            else:
-                draw_weather_icon(dr, e[1], x, iy, icon_s, fg)
-                x += icon_s + icon_gap
 
 
 def apply_weather_patch(data: bytes, panel: str, adj: dict,
@@ -3371,7 +3301,7 @@ DEVICE_SETTINGS_CHOICES = {
     "fit": ("blur", "fit", "crop"),
     "weather_pos": ("top", "bottom"),
     "weather_bg": ("white", "black"),
-    "weather_style": ("classic", "arrow", "ampm", "hourly", "weekly"),
+    "weather_style": ("arrow", "ampm", "hourly", "weekly"),
 }
 DEVICE_SETTINGS_INT_RANGES = {
     "band_height": (50, 200),
