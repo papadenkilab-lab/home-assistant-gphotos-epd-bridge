@@ -7522,7 +7522,7 @@ td input[type=range] { width: 130px; vertical-align: middle; }
 このサーバー経由で行います。更新や再起動を伴う操作は応答に時間がかかる
 (最大30秒程度) ことがあり、再起動で応答が切れた場合は成功扱いになり得ます。
 少し待ってから再読み込みして確認してください。</p>
-<p class="note">バージョン: このサーバー __VERSION__ / Altare: <span id="peerver">確認中...</span></p>
+<p class="note">バージョン: このサーバー __VERSION__ / 連携先: <span id="peerver">確認中...</span></p>
 </div>
 <div class="card">
 <h2>ハートビート (連携先)</h2>
@@ -7540,12 +7540,12 @@ td input[type=range] { width: 130px; vertical-align: middle; }
 <p id="spoolstatus"></p>
 </details>
 <details class="card">
-<summary>設定の同期 (このサーバー → Altare)</summary>
-<p class="note">このサーバーに保存されている画面設定を Altare にそのまま適用します (Altare 側の
+<summary>設定の同期 (このサーバー → 連携先)</summary>
+<p class="note">このサーバーに保存されている画面設定を連携先にそのまま適用します (連携先側の
 その種類の設定は、送った内容で置き換わります)。どの設定も保存先が毎サイクル読み直されるため、
-適用は Altare の再起動なしで反映されます。調整ページの各カードにも同じボタンがあります。</p>
+適用は連携先の再起動なしで反映されます。調整ページの各カードにも同じボタンがあります。</p>
 <div id="cfgsync"></div>
-<p><button class="btn btn-green" id="cfgall">すべての設定を Altare に適用</button></p>
+<p><button class="btn btn-green" id="cfgall">すべての設定を連携先に適用</button></p>
 <p id="cfgstatus"></p>
 </details>
 <details class="card">
@@ -7843,7 +7843,7 @@ $("cfgall").addEventListener("click", async () => {
       const st = $("cfgst-" + res.kind);
       if (st) st.textContent = res.ok ? "適用しました" : ("適用できませんでした: " + (res.detail || ""));
     }
-    $("cfgstatus").textContent = j.ok ? "すべての設定を Altare に適用しました"
+    $("cfgstatus").textContent = j.ok ? "すべての設定を連携先に適用しました"
       : "一部の設定が適用できませんでした (各行の表示を確認してください)";
   } catch (e) { $("cfgstatus").textContent = "エラー: " + e.message; }
   btn.disabled = false;
