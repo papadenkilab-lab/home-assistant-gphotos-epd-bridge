@@ -9673,6 +9673,23 @@ def start_adjust_ui(port, album_urls, settings_path, token="", base_cfg=None, de
             self.end_headers()
             self._write(body)
 
+        def _src_ip(self):
+            # v1.65: 記録用の送信元 IP。単一ポート中継 (同一ホストの
+            # ループバック) や信頼済みプロキシ経由のときは
+            # X-Forwarded-For の先頭 (元の送信元) を採用する。
+            # 認証判定には使わない (そちらは実ピアで判定する)。
+            src = self.client_address[0] if self.client_address else ""
+            try:
+                is_loop = _ipaddr.ip_address(src).is_loopback
+            except ValueError:
+                is_loop = False
+            if is_loop or _trusted_proxy(src):
+                xff = self.headers.get("X-Forwarded-For") or ""
+                first = xff.split(",", 1)[0].strip()
+                if first:
+                    return first
+            return src
+
         def _authed(self):
             # v1.35 (S1): X-Ingress-Path は送信元が信頼できるプロキシ
             # (HA Supervisor / TRUSTED_PROXIES) のときだけ信用する。
@@ -10168,7 +10185,7 @@ def start_adjust_ui(port, album_urls, settings_path, token="", base_cfg=None, de
                 if not self._authed_device(body_dev or hdr_dev):
                     return self._send_auth_required()
                 payload = _clean_heartbeat_payload(payload)
-                ui.heartbeat_record(name, payload, self.client_address[0])
+                ui.heartbeat_record(name, payload, self._src_ip())
                 # v1.32 (⑧): 端末が申告した srv (サーバー設定の写し)
                 # を取り込み、応答に現在の srv を含める。旧ファームは
                 # 応答 body を読まないため、ステータス 200 と JSON の
