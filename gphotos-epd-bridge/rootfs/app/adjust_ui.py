@@ -8549,6 +8549,22 @@ def history_page(ui, ingress="") -> bytes:
             btns += (f"<button class='logbtn' "
                      f"data-devid='{_html.escape(devid, quote=True)}'>"
                      f"ログ</button> ")
+        # v1.68: 未登録の端末には「端末として登録」を出す (Pull として
+        # デバイス登録へ追加する。パネルは既定の GDEP073E01 で登録し、
+        # メイン画面のデバイス登録で変更できる)
+        if devid:
+            try:
+                registered = any(
+                    (devid and r.get("device_id") == devid)
+                    or r.get("name") == name
+                    for r in ui.devices_reg_load())
+            except Exception:
+                registered = False
+            if not registered:
+                btns += (f"<button class='regbtn' "
+                         f"data-name='{_html.escape(str(name), quote=True)}' "
+                         f"data-devid='{_html.escape(devid, quote=True)}'>"
+                         f"端末として登録</button> ")
         btns += (f"<button class='hbdelbtn' "
                  f"data-name='{_html.escape(str(name), quote=True)}'>"
                  f"記録を消す</button>")
@@ -8691,6 +8707,8 @@ table.hbsum td { border-bottom: none; padding: 2px 0; }
 .hbdelbtn:disabled { background: #aaa; }
 .forgetbtn { padding: 4px 10px; border: none; border-radius: 4px; background: #6d4c41; color: white; font-size: 13px; cursor: pointer; }
 .forgetbtn:disabled { background: #aaa; }
+.regbtn { padding: 4px 10px; border: none; border-radius: 4px; background: #009688; color: white; font-size: 13px; cursor: pointer; }
+.regbtn:disabled { background: #aaa; }
 .logbtn { padding: 4px 10px; border: none; border-radius: 4px; background: #607d8b; color: white; font-size: 13px; cursor: pointer; }
 .logbtn:disabled { background: #aaa; }
 .logview { font-family: monospace; font-size: 12px; line-height: 1.5; background: #fafafa; border: 1px solid #ddd; border-radius: 4px; padding: 8px; max-height: 50vh; overflow: auto; white-space: pre-wrap; word-break: break-all; }
@@ -8722,7 +8740,9 @@ table.hbsum td { border-bottom: none; padding: 2px 0; }
 消えません。連携先の記録は連携先の画面で消してください)。「この端末の記録を
 削除」は、その端末の把握記録 (ハートビート受信記録・通信履歴・デバイス別設定)
 をまとめて消します。端末の登録自体は消えません (登録を消す場合はメイン画面の
-デバイス登録で削除してください)。</p>
+デバイス登録で削除してください)。「端末として登録」は、まだ登録されていない
+端末をデバイス登録へ追加します (Pull として、パネルは GDEP073E01 で登録
+します。名前とパネルはメイン画面のデバイス登録で変更できます)。</p>
 </div>
 """]
     if not order:
@@ -8883,6 +8903,24 @@ document.querySelectorAll(".hbdelbtn").forEach(b => b.addEventListener("click", 
     if (j.ok) { location.reload(); }
     else { alert("消せませんでした: " + (j.error || r.status)); b.disabled = false; }
   } catch (e) { alert("消せませんでした: " + e.message); b.disabled = false; }
+}));
+document.querySelectorAll(".regbtn").forEach(b => b.addEventListener("click", async () => {
+  if (!confirm("「" + b.dataset.name + "」を端末として登録しますか。\n種別: Pull / デバイスID: " + b.dataset.devid + " / パネル: GDEP073E01\n(名前とパネルはメイン画面のデバイス登録で変更できます)")) return;
+  b.disabled = true;
+  try {
+    let r = await fetch("__INGRESS__" + "/api/devices-reg", { method: "POST",
+      headers: { "Content-Type": "application/json", "X-API-Token": token() },
+      body: JSON.stringify({ action: "upsert", device: { name: b.dataset.name, kind: "pull", device_id: b.dataset.devid, panel: "gdep073e01" } }) });
+    if (r.status === 401 || r.status === 403) {
+      const t = prompt("APIトークンを入力してください");
+      if (t) { localStorage.setItem("epd_token", t); location.reload(); }
+      else b.disabled = false;
+      return;
+    }
+    const j = await r.json();
+    if (j.devices) { location.reload(); }
+    else { alert("登録できませんでした: " + (j.error || r.status)); b.disabled = false; }
+  } catch (e) { alert("登録できませんでした: " + e.message); b.disabled = false; }
 }));
 document.querySelectorAll(".forgetbtn").forEach(b => b.addEventListener("click", async () => {
   if (!confirm("「" + b.dataset.key + "」の把握記録を削除しますか。\nハートビート受信記録・通信履歴・デバイス別設定 (表示設定・天気の地域・帯表示・デバイス別アルバム・メッセージの対象指定) が消えます。\n端末の登録自体は消えません。")) return;
