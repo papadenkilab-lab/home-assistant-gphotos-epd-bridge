@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.64.0
+- スタンドアロン版にセルフケアを追加 (DUCKDNS_TOKEN / DUCKDNS_SUBDOMAIN を設定したときだけ動作): DuckDNS の A レコードをノードの実IPへ追随させ、SELFCERT_DOMAIN を設定すれば自分の TLS 証明書を ACME (DNS-01) で自動更新して再実行する
+
 ## 1.63.1
 - 単一ポートモードで TLS を有効にしたとき、中継が内部サーバーへ平文でつないで接続が切れる不具合を直した (TLS 有効時は中継も HTTPS でつなぐ)
 
