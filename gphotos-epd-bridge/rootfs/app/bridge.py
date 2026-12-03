@@ -246,7 +246,7 @@ def adjust_image(img: Image.Image, brightness: int = 0, contrast: float = 1.0,
 # 0 バイトファイルだけが残った)、書き込み失敗時に書きかけの残骸を
 # 消す。プレビュー配信はフォールバック読み＋.bin からの再生成
 # (自己修復) になり、一覧は中身のあるプレビューだけを表示する。
-VERSION = "1.66.0"
+VERSION = "1.67.0"
 
 # ---------------- 自動調整 (v1.14) ----------------
 # 調整値 auto=True のとき、変換対象 (パネルサイズに組み立てた後・色調整の前)
@@ -3740,6 +3740,10 @@ DEVCFG_SCHEMA = {
     "plurl": str, "plurl2": str, "pull_min": int,
     "hburl": str, "hburl2": str, "hb_min": int,
     "ota_en": bool, "ota_url": str, "ota_hours": int,
+    # v1.67: FW v2.86 の3本柱化に合わせた新項目と、FW v2.68 で
+    # 入っていた log_persist (スキーマ未収載だった)
+    "plurl3": str, "hburl3": str,
+    "ota_url2": str, "ota_url3": str, "log_persist": bool,
     "night_en": bool, "night_start": int, "night_end": int,
     "rot_min": int,
     "led_bright": int, "led_colors": str, "led_night_off": bool,
@@ -4287,7 +4291,7 @@ def devcfg_clean_config(req) -> dict:
             val = val.strip()
             if len(val) > 300:
                 raise ValueError(f"{key} が長すぎます")
-            if key.endswith("url") or key in ("plurl", "plurl2"):
+            if key.startswith(("plurl", "hburl", "ota_url")):
                 if val and not (val.startswith("http://")
                                 or val.startswith("https://")):
                     raise ValueError(f"{key} は http(s):// で始めてください")

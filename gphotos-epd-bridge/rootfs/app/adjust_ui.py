@@ -1833,7 +1833,7 @@ class AdjustUI:
         current = self._devcfg_current(device_id)
         warnings = []
         headers = {"X-API-Token": self.token} if self.token else {}
-        for key in ("plurl", "plurl2"):
+        for key in ("plurl", "plurl2", "plurl3"):
             url = config.get(key)
             if url:
                 try:
@@ -7902,6 +7902,7 @@ th { text-align: left; padding: 2px 8px 2px 0; }
 <div class="grid">
 <div><label>主フィードURL (plurl)<input type="text" id="f_plurl" placeholder="http://...:8766"></label></div>
 <div><label>予備フィードURL (plurl2、空欄でクリア)<input type="text" id="f_plurl2" placeholder="http://...:8766"></label></div>
+<div><label>第3フィードURL (plurl3、空欄でクリア)<input type="text" id="f_plurl3" placeholder="http://...:8766"></label></div>
 <div><label>取得間隔 (分)<input type="number" id="f_pull_min" min="1" max="1440"></label></div>
 <div><label>表示間隔 (分、スライドショー)<input type="number" id="f_rot_min" min="1" max="1440"></label></div>
 </div>
@@ -7909,12 +7910,15 @@ th { text-align: left; padding: 2px 8px 2px 0; }
 <div class="grid">
 <div><label>送信先URL<input type="text" id="f_hburl"></label></div>
 <div><label>送信先URL 2 (空欄でクリア)<input type="text" id="f_hburl2"></label></div>
+<div><label>送信先URL 3 (空欄でクリア)<input type="text" id="f_hburl3"></label></div>
 <div><label>間隔 (分)<input type="number" id="f_hb_min" min="1" max="1440"></label></div>
 </div>
 <h3>ファーム自動更新</h3>
 <div class="grid">
 <div><label>自動更新<select id="f_ota_en"><option value="">変更しない</option><option value="1">ON</option><option value="0">OFF</option></select></label></div>
 <div><label>レジストリURL<input type="text" id="f_ota_url"></label></div>
+<div><label>レジストリURL 予備<input type="text" id="f_ota_url2"></label></div>
+<div><label>レジストリURL 第3<input type="text" id="f_ota_url3"></label></div>
 <div><label>確認間隔 (時間)<input type="number" id="f_ota_hours" min="1" max="168"></label></div>
 </div>
 <h3>夜間停止</h3>
@@ -7945,8 +7949,8 @@ th { text-align: left; padding: 2px 8px 2px 0; }
 <div><label>WebUIアクセスで点滅<select id="f_led_access"><option value="">変更しない</option><option value="1">ON</option><option value="0">OFF</option></select></label></div>
 <div><label>アクセス点滅の色<select id="f_led_access_color"><option value="">変更しない</option><option value="0">消灯</option><option value="1">赤</option><option value="2">緑</option><option value="3">青</option><option value="4">黄</option><option value="5">シアン</option><option value="6">マゼンタ</option><option value="7">白</option></select></label></div>
 </div>
-<p class="note">空欄の項目は「変更しない」として配信されません (予備URLと
-ハートビート送信先2だけは、空欄で「クリア」として含めるか確認します)。
+<p class="note">空欄の項目は「変更しない」として配信されません (予備・第3の
+フィードURLとハートビート送信先2・3は、空欄で「クリア」として含めるか確認します)。
 LEDの状態は n=通常 / f=取得中 / e=エラー / u=更新中 です。</p>
 <p><button id="reserve">配信予約する</button> <span id="msg"></span></p>
 </div>
@@ -7994,10 +7998,10 @@ function fillForm() {
     else if (cur[k] !== undefined) el.value = cur[k];
     else el.value = "";
   };
-  pick("plurl", "f_plurl"); pick("plurl2", "f_plurl2");
+  pick("plurl", "f_plurl"); pick("plurl2", "f_plurl2"); pick("plurl3", "f_plurl3");
   pick("pull_min", "f_pull_min"); pick("rot_min", "f_rot_min");
-  pick("hburl", "f_hburl"); pick("hburl2", "f_hburl2"); pick("hb_min", "f_hb_min");
-  pick("ota_url", "f_ota_url"); pick("ota_hours", "f_ota_hours");
+  pick("hburl", "f_hburl"); pick("hburl2", "f_hburl2"); pick("hburl3", "f_hburl3"); pick("hb_min", "f_hb_min");
+  pick("ota_url", "f_ota_url"); pick("ota_url2", "f_ota_url2"); pick("ota_url3", "f_ota_url3"); pick("ota_hours", "f_ota_hours");
   pick("band_wait_cap_min", "f_band_wait_cap_min");
   document.getElementById("f_ota_en").value =
     cfg.ota_en !== undefined ? (cfg.ota_en ? "1" : "0") : "";
@@ -8026,7 +8030,7 @@ function fillForm() {
     cfg.led_access !== undefined ? (cfg.led_access ? "1" : "0") : "";
   document.getElementById("f_led_access_color").value =
     cfg.led_access_color !== undefined ? String(cfg.led_access_color) : "";
-  for (const id of ["f_plurl2", "f_hburl2"]) {
+  for (const id of ["f_plurl2", "f_plurl3", "f_hburl2", "f_hburl3"]) {
     const el = document.getElementById(id);
     el.dataset.orig = el.value;
   }
@@ -8035,13 +8039,17 @@ function fillForm() {
   rows.push(["適用済み設定の版数", cur.cfg_version !== undefined ? escDev(cur.cfg_version) : "(未報告)"]);
   rows.push(["現在の主フィード", fmtV(cur.plurl)]);
   rows.push(["現在の予備フィード", fmtV(cur.plurl2)]);
+  rows.push(["現在の第3フィード", fmtV(cur.plurl3)]);
   rows.push(["取得間隔", cur.pull_min !== undefined ? escDev(cur.pull_min) + " 分" : "(未報告)"]);
   rows.push(["表示間隔", cur.rot_min !== undefined ? escDev(cur.rot_min) + " 分" : "(未報告)"]);
   rows.push(["ハートビート送信先", fmtV(cur.hburl)]);
   rows.push(["ハートビート送信先 2", fmtV(cur.hburl2)]);
+  rows.push(["ハートビート送信先 3", fmtV(cur.hburl3)]);
   rows.push(["ハートビート間隔", cur.hb_min !== undefined ? escDev(cur.hb_min) + " 分" : "(未報告)"]);
   rows.push(["ファーム自動更新", fmtBool(cur.ota_en)]);
   rows.push(["レジストリURL", fmtV(cur.ota_url)]);
+  rows.push(["レジストリURL 予備", fmtV(cur.ota_url2)]);
+  rows.push(["レジストリURL 第3", fmtV(cur.ota_url3)]);
   rows.push(["更新の確認間隔", cur.ota_hours !== undefined ? escDev(cur.ota_hours) + " 時間" : "(未報告)"]);
   rows.push(["夜間停止", fmtBool(cur.night_en)]);
   rows.push(["宅外公開", fmtBool(cur.wan_public)]);
@@ -8145,9 +8153,9 @@ document.getElementById("reserve").addEventListener("click", async () => {
   if (!device_id) return;
   const v = id => document.getElementById(id).value.trim();
   const cfg = {};
-  const strKeys = [["f_plurl", "plurl"], ["f_hburl", "hburl"], ["f_ota_url", "ota_url"], ["f_led_colors", "led_colors"]];
+  const strKeys = [["f_plurl", "plurl"], ["f_hburl", "hburl"], ["f_ota_url", "ota_url"], ["f_ota_url2", "ota_url2"], ["f_ota_url3", "ota_url3"], ["f_led_colors", "led_colors"]];
   for (const [id, k] of strKeys) { if (v(id)) cfg[k] = v(id); }
-  for (const [id, k] of [["f_plurl2", "plurl2"], ["f_hburl2", "hburl2"]]) {
+  for (const [id, k] of [["f_plurl2", "plurl2"], ["f_plurl3", "plurl3"], ["f_hburl2", "hburl2"], ["f_hburl3", "hburl3"]]) {
     const el = document.getElementById(id);
     if (v(id)) cfg[k] = v(id);
     else if (el.dataset.orig) {
