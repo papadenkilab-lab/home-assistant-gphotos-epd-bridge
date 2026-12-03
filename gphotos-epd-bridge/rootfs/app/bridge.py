@@ -246,7 +246,7 @@ def adjust_image(img: Image.Image, brightness: int = 0, contrast: float = 1.0,
 # 0 バイトファイルだけが残った)、書き込み失敗時に書きかけの残骸を
 # 消す。プレビュー配信はフォールバック読み＋.bin からの再生成
 # (自己修復) になり、一覧は中身のあるプレビューだけを表示する。
-VERSION = "1.69.0"
+VERSION = "1.70.0"
 
 # ---------------- 自動調整 (v1.14) ----------------
 # 調整値 auto=True のとき、変換対象 (パネルサイズに組み立てた後・色調整の前)
@@ -3758,12 +3758,15 @@ DEVCFG_SCHEMA = {
     "band_wait_pause_feed": bool, "band_wait_pause_hb": bool,
     "band_wait_pause_ota": bool, "band_wait_cap_min": int,
     "band_wait_fallback": int,
+    # v1.70: FW v2.88 の写真プル時間帯分離 (時間帯の外は帯のみ)
+    "photo_en": bool, "photo_start": int, "photo_end": int,
 }
 DEVCFG_INT_RANGES = {
     "pull_min": (1, 1440), "hb_min": (1, 1440), "ota_hours": (1, 168),
     "night_start": (0, 1439), "night_end": (0, 1439),
     "rot_min": (1, 1440), "led_bright": (0, 4), "led_access_color": (0, 7),
     "band_wait_cap_min": (30, 1440), "band_wait_fallback": (0, 1),
+    "photo_start": (0, 1439), "photo_end": (0, 1439),
 }
 
 

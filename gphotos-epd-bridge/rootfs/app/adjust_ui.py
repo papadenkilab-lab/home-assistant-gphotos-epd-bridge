@@ -7927,6 +7927,16 @@ th { text-align: left; padding: 2px 8px 2px 0; }
 <div><label>開始<input type="time" id="f_night_start"></label></div>
 <div><label>終了<input type="time" id="f_night_end"></label></div>
 </div>
+<h3>写真プルの時間帯</h3>
+<p class="note">ONにすると、指定した時間帯の外の定期プルは天気の帯と
+お気に入りの同期だけになり、写真のダウンロードは時間帯内へ寄ります
+(端末のメモリ断片化によるダウンロード失敗を減らすため)。手動の
+「今すぐ取得」は時間帯に関係なく写真も取得します。</p>
+<div class="grid">
+<div><label>時間帯で分ける<select id="f_photo_en"><option value="">変更しない</option><option value="1">ON</option><option value="0">OFF</option></select></label></div>
+<div><label>開始<input type="time" id="f_photo_start"></label></div>
+<div><label>終了<input type="time" id="f_photo_end"></label></div>
+</div>
 <h3>ネットワーク</h3>
 <div class="grid">
 <div><label>宅外公開 (OFFで宅内からのみ端末Web UIへ接続可)<select id="f_wan_public"><option value="">変更しない</option><option value="1">ON (公開する)</option><option value="0">OFF (宅内のみ)</option></select></label></div>
@@ -8007,6 +8017,8 @@ function fillForm() {
     cfg.ota_en !== undefined ? (cfg.ota_en ? "1" : "0") : "";
   document.getElementById("f_night_en").value =
     cfg.night_en !== undefined ? (cfg.night_en ? "1" : "0") : "";
+  document.getElementById("f_photo_en").value =
+    cfg.photo_en !== undefined ? (cfg.photo_en ? "1" : "0") : "";
   document.getElementById("f_wan_public").value =
     cfg.wan_public !== undefined ? (cfg.wan_public ? "1" : "0") : "";
   document.getElementById("f_band_wait_pause_feed").value =
@@ -8021,6 +8033,10 @@ function fillForm() {
     minsToTime(cfg.night_start !== undefined ? cfg.night_start : cur.night_start);
   document.getElementById("f_night_end").value =
     minsToTime(cfg.night_end !== undefined ? cfg.night_end : cur.night_end);
+  document.getElementById("f_photo_start").value =
+    minsToTime(cfg.photo_start !== undefined ? cfg.photo_start : cur.photo_start);
+  document.getElementById("f_photo_end").value =
+    minsToTime(cfg.photo_end !== undefined ? cfg.photo_end : cur.photo_end);
   document.getElementById("f_led_bright").value =
     cfg.led_bright !== undefined ? String(cfg.led_bright) : "";
   document.getElementById("f_led_night_off").value =
@@ -8060,6 +8076,9 @@ function fillForm() {
   rows.push(["帯待ち 上限到達時", cur.band_wait_fallback === undefined ? "(未報告)" : (cur.band_wait_fallback ? "合成せずに出す" : "そのままの予報で出す")]);
   rows.push(["夜間停止 開始", fmtMin(cur.night_start)]);
   rows.push(["夜間停止 終了", fmtMin(cur.night_end)]);
+  rows.push(["写真プル 時間帯で分ける", fmtBool(cur.photo_en)]);
+  rows.push(["写真プル 開始", fmtMin(cur.photo_start)]);
+  rows.push(["写真プル 終了", fmtMin(cur.photo_end)]);
   rows.push(["LED 明るさ", fmtV(cur.led_bright)]);
   rows.push(["LED 夜間は消灯", fmtBool(cur.led_night_off)]);
   rows.push(["LED 状態別の色と点滅", fmtV(cur.led_colors)]);
@@ -8165,7 +8184,7 @@ document.getElementById("reserve").addEventListener("click", async () => {
   for (const [id, k] of [["f_pull_min", "pull_min"], ["f_rot_min", "rot_min"], ["f_hb_min", "hb_min"], ["f_ota_hours", "ota_hours"], ["f_band_wait_cap_min", "band_wait_cap_min"]]) {
     if (v(id)) cfg[k] = parseInt(v(id), 10);
   }
-  for (const [id, k] of [["f_ota_en", "ota_en"], ["f_night_en", "night_en"], ["f_led_night_off", "led_night_off"], ["f_led_access", "led_access"], ["f_wan_public", "wan_public"], ["f_band_wait_pause_feed", "band_wait_pause_feed"], ["f_band_wait_pause_hb", "band_wait_pause_hb"], ["f_band_wait_pause_ota", "band_wait_pause_ota"]]) {
+  for (const [id, k] of [["f_ota_en", "ota_en"], ["f_night_en", "night_en"], ["f_photo_en", "photo_en"], ["f_led_night_off", "led_night_off"], ["f_led_access", "led_access"], ["f_wan_public", "wan_public"], ["f_band_wait_pause_feed", "band_wait_pause_feed"], ["f_band_wait_pause_hb", "band_wait_pause_hb"], ["f_band_wait_pause_ota", "band_wait_pause_ota"]]) {
     if (v(id) !== "") cfg[k] = v(id) === "1";
   }
   if (v("f_led_bright") !== "") cfg.led_bright = parseInt(v("f_led_bright"), 10);
@@ -8178,6 +8197,11 @@ document.getElementById("reserve").addEventListener("click", async () => {
   const curNe = res.config && res.config.night_end !== undefined ? res.config.night_end : (d && d.current ? d.current.night_end : undefined);
   if (ns !== null && ns !== curNs) cfg.night_start = ns;
   if (ne !== null && ne !== curNe) cfg.night_end = ne;
+  const ps = timeToMins(v("f_photo_start")), pe = timeToMins(v("f_photo_end"));
+  const curPs = res.config && res.config.photo_start !== undefined ? res.config.photo_start : (d && d.current ? d.current.photo_start : undefined);
+  const curPe = res.config && res.config.photo_end !== undefined ? res.config.photo_end : (d && d.current ? d.current.photo_end : undefined);
+  if (ps !== null && ps !== curPs) cfg.photo_start = ps;
+  if (pe !== null && pe !== curPe) cfg.photo_end = pe;
   if (!Object.keys(cfg).length) {
     msg.innerHTML = "<span class='err'>変更する項目がありません</span>";
     return;
@@ -9009,12 +9033,14 @@ _HB_NUM_KEYS = frozenset({
     "pull_min", "rot_min", "hb_min", "ota_hours", "night_start",
     "night_end", "led_bright", "led_access_color", "ota_progress",
     "band_wait_cap_min", "band_wait_fallback",  # v1.40.8: FW v2.51 の帯待ち現在値
+    "photo_start", "photo_end",  # v1.70: FW v2.88 の写真プル時間帯の現在値
 })
 _HB_BOOL_KEYS = frozenset({
     "ota_en", "wan_public", "night_en", "led_night_off",
     "led_access", "ota_active",
     "band_wait_pause_feed", "band_wait_pause_hb", "band_wait_pause_ota",  # v1.40.8
     "log_persist",  # v1.40.8: FW v2.68 のログ保持の現在値
+    "photo_en",  # v1.70: FW v2.88 の写真プル時間帯分離の現在値
 })
 _HB_STR_KEYS = frozenset({
     "ipv4", "current", "device_id", "plurl", "plurl2", "hburl",
