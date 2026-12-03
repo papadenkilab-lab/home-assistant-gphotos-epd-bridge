@@ -9019,6 +9019,7 @@ _HB_BOOL_KEYS = frozenset({
 _HB_STR_KEYS = frozenset({
     "ipv4", "current", "device_id", "plurl", "plurl2", "hburl",
     "hburl2", "ota_url", "led_colors", "fw",
+    "plurl3", "hburl3", "ota_url2", "ota_url3",  # v1.69: FW v2.86 の3本柱化
 })
 
 
