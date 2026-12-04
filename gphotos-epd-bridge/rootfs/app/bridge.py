@@ -246,7 +246,7 @@ def adjust_image(img: Image.Image, brightness: int = 0, contrast: float = 1.0,
 # 0 バイトファイルだけが残った)、書き込み失敗時に書きかけの残骸を
 # 消す。プレビュー配信はフォールバック読み＋.bin からの再生成
 # (自己修復) になり、一覧は中身のあるプレビューだけを表示する。
-VERSION = "1.71.0"
+VERSION = "1.71.1"
 
 # ---------------- 自動調整 (v1.14) ----------------
 # 調整値 auto=True のとき、変換対象 (パネルサイズに組み立てた後・色調整の前)
@@ -1238,19 +1238,43 @@ def _mem_under_roots(path):
     return None
 
 
+# 復元を許可するファイル名のパターン (v1.71.1)。メモリ保持の実績が
+# ある種別のみ: 設定・状態 (*.json)、お気に入り (*.txt)、スプールと
+# ファーム (*.bin)、プレビュー (*.png / *.jpg)、端末ログ (*.log)、
+# 証明書類 (*.pem)、帯 (*.wxbin)、CSV。.env はアプリ直下の実ファイル
+# だけを例外として許可する (環境設定の保存がメモリ保持になった場合)。
+_MEM_RESTORE_EXTS = {".json", ".txt", ".bin", ".png", ".jpg", ".jpeg",
+                     ".log", ".pem", ".wxbin", ".csv"}
+
+
+def _mem_name_allowed(path):
+    import os
+    base = os.path.basename(path)
+    if base == ".env":
+        app = os.path.realpath(os.path.dirname(os.path.abspath(__file__)))
+        return os.path.dirname(path) == app
+    return os.path.splitext(base)[1].lower() in _MEM_RESTORE_EXTS
+
+
 def _mem_restore_target(entry):
-    """復元先パスを決める (v1.71 で許可フォルダ配下に限定)。
+    """復元先パスを決める (v1.71 で許可フォルダ配下に限定し、
+    v1.71.1 でファイル名のパターン許可も追加)。
     rel があればアプリ基準で解決し、無ければ絶対 path を使う。
-    どちらも正規化後に許可フォルダの配下でなければ None。"""
+    正規化後に許可フォルダの配下で、かつ許可パターンに合う
+    ファイルでなければ None。"""
     import os
     rel = entry.get("rel")
     if rel:
         base = os.path.dirname(os.path.abspath(__file__))
-        return _mem_under_roots(os.path.join(base, rel))
-    path = entry.get("path") or ""
-    if not path:
+        target = _mem_under_roots(os.path.join(base, rel))
+    else:
+        path = entry.get("path") or ""
+        if not path:
+            return None
+        target = _mem_under_roots(path)
+    if target is None or not _mem_name_allowed(target):
         return None
-    return _mem_under_roots(path)
+    return target
 
 
 def mem_import(payload: dict) -> dict:
