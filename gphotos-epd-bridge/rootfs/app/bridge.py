@@ -246,7 +246,7 @@ def adjust_image(img: Image.Image, brightness: int = 0, contrast: float = 1.0,
 # 0 バイトファイルだけが残った)、書き込み失敗時に書きかけの残骸を
 # 消す。プレビュー配信はフォールバック読み＋.bin からの再生成
 # (自己修復) になり、一覧は中身のあるプレビューだけを表示する。
-VERSION = "1.70.0"
+VERSION = "1.71.0"
 
 # ---------------- 自動調整 (v1.14) ----------------
 # 調整値 auto=True のとき、変換対象 (パネルサイズに組み立てた後・色調整の前)
@@ -1214,13 +1214,43 @@ def mem_export() -> dict:
             "texts": texts, "blobs": blobs}
 
 
+def _mem_restore_roots():
+    """復元先として許可する基点 (v1.71)。アプリのフォルダとデータ
+    フォルダのみ。データフォルダは DATA_DIR 環境変数 (未設定時は
+    ランナーの既定 /data) から取る。"""
+    import os
+    roots = []
+    for r in (os.path.dirname(os.path.abspath(__file__)),
+              os.environ.get("DATA_DIR", "/data")):
+        r = os.path.realpath(r)
+        if r not in roots:
+            roots.append(r)
+    return roots
+
+
+def _mem_under_roots(path):
+    """正規化したパスが許可フォルダの配下ならそのパス、他は None。"""
+    import os
+    p = os.path.realpath(path)
+    for root in _mem_restore_roots():
+        if p == root or p.startswith(root + os.sep):
+            return p
+    return None
+
+
 def _mem_restore_target(entry):
+    """復元先パスを決める (v1.71 で許可フォルダ配下に限定)。
+    rel があればアプリ基準で解決し、無ければ絶対 path を使う。
+    どちらも正規化後に許可フォルダの配下でなければ None。"""
     import os
     rel = entry.get("rel")
     if rel:
-        return os.path.join(
-            os.path.dirname(os.path.abspath(__file__)), rel)
-    return entry.get("path") or ""
+        base = os.path.dirname(os.path.abspath(__file__))
+        return _mem_under_roots(os.path.join(base, rel))
+    path = entry.get("path") or ""
+    if not path:
+        return None
+    return _mem_under_roots(path)
 
 
 def mem_import(payload: dict) -> dict:
@@ -1228,10 +1258,11 @@ def mem_import(payload: dict) -> dict:
     使うため、ディスクに書ければディスクへ、書けなければ再び
     メモリ保持になる。戻り値は項目ごとの行き先 (disk/memory)。"""
     import base64 as _b64
-    results = {"texts": [], "blobs": []}
+    results = {"texts": [], "blobs": [], "skipped": 0}
     for ent in payload.get("texts") or []:
         target = _mem_restore_target(ent)
         if not target:
+            results["skipped"] += 1
             continue
         atomic_write_text(target, ent.get("text", ""),
                           backup=bool(ent.get("backup")),
@@ -1241,6 +1272,7 @@ def mem_import(payload: dict) -> dict:
     for ent in payload.get("blobs") or []:
         target = _mem_restore_target(ent)
         if not target:
+            results["skipped"] += 1
             continue
         try:
             data = _b64.b64decode(ent.get("data_b64", ""))
@@ -1252,7 +1284,8 @@ def mem_import(payload: dict) -> dict:
     results["text_count"] = len(results["texts"])
     results["blob_count"] = len(results["blobs"])
     print(f"[mem-fallback] import: texts={results['text_count']} "
-          f"blobs={results['blob_count']}", flush=True)
+          f"blobs={results['blob_count']} "
+          f"skipped={results['skipped']}", flush=True)
     return results
 
 
