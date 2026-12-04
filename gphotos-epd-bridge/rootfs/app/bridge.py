@@ -246,7 +246,7 @@ def adjust_image(img: Image.Image, brightness: int = 0, contrast: float = 1.0,
 # 0 バイトファイルだけが残った)、書き込み失敗時に書きかけの残骸を
 # 消す。プレビュー配信はフォールバック読み＋.bin からの再生成
 # (自己修復) になり、一覧は中身のあるプレビューだけを表示する。
-VERSION = "1.72.1"
+VERSION = "1.72.2"
 
 # ---------------- 自動調整 (v1.14) ----------------
 # 調整値 auto=True のとき、変換対象 (パネルサイズに組み立てた後・色調整の前)
@@ -1259,12 +1259,13 @@ _MEM_RESTORE_ROOT_FILES = {
 _MEM_RESTORE_SUBDIRS = {
     "spool": {".bin", ".png", ".jpg", ".jpeg"},
     "devlog": {".json", ".log"},
-    "firmware": {".json", ".bin"},
+    "firmware": {".json"},  # .bin は署名検査つきの登録経路でのみ扱う
 }
-# 容量上限 (v1.72)。実績 (最大の単体 約1MiB、全体 約30MiB) に
-# 余裕を持たせた値。超過分はデコード・書き込みの前に読み飛ばす。
+# 容量上限 (v1.72、全体は v1.72.2 で引き締め)。実績 (最大の単体
+# 約1MiB、全体 約30MiB) に余裕を持たせた値。超過分はデコード・
+# 書き込みの前に読み飛ばす。
 _MEM_ITEM_MAX = 4 * 1024 * 1024
-_MEM_TOTAL_MAX = 64 * 1024 * 1024
+_MEM_TOTAL_MAX = 40 * 1024 * 1024
 
 
 def _mem_rel_allowed(rel):
