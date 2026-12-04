@@ -1,5 +1,5 @@
 name: "Google Photos E-Paper Bridge"
-version: 1.72.4
+version: 1.72.5
 slug: "gphotos_epd_bridge"
 description: "Fetches photos from a Google Photos shared album (link sharing), converts them for the GDEP073E01 7-color e-paper (800x480) and uploads them to the ESP32 frame on the LAN."
 arch:
@@ -84,7 +84,8 @@ schema:
   pull_expected_devices: int(1,10)
   pull_expected_devices_gdeb: int(1,10)
   panel: list(gdep073e01|gdeb0709e01)
-  panels: list(gdep073e01|gdeb0709e01)
+  panels:
+    - list(gdep073e01|gdeb0709e01)
   adjust_port: int(1024,65535)
   peer_url: str
   peer_token: password
