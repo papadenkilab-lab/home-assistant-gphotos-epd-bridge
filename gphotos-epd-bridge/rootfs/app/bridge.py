@@ -246,7 +246,7 @@ def adjust_image(img: Image.Image, brightness: int = 0, contrast: float = 1.0,
 # 0 バイトファイルだけが残った)、書き込み失敗時に書きかけの残骸を
 # 消す。プレビュー配信はフォールバック読み＋.bin からの再生成
 # (自己修復) になり、一覧は中身のあるプレビューだけを表示する。
-VERSION = "1.72.5"
+VERSION = "1.72.6"
 
 # ---------------- 自動調整 (v1.14) ----------------
 # 調整値 auto=True のとき、変換対象 (パネルサイズに組み立てた後・色調整の前)
@@ -1322,9 +1322,44 @@ def _mem_restore_target(entry):
 _MEM_IMPORT_LOCK = threading.Lock()
 
 
+# v1.72.6: 復元ペイロードの構造上限。実スナップショットの実測
+# (texts 最大15件 / blobs 最大179件) の5倍超に置く。
+_MEM_TEXTS_MAX = 256
+_MEM_BLOBS_MAX = 1024
+
+
+def _mem_validate_payload(payload) -> None:
+    """復元ペイロードの構造を、書き込み前に検証する (v1.72.6)。
+    型の想定外や件数の超過は ValueError で弾き、部分適用しない。
+    項目単位の可否 (許可リスト・サイズ) は従来どおり
+    _mem_import_locked 側のスキップで扱う。"""
+    if not isinstance(payload, dict):
+        raise ValueError("payload must be an object")
+    for key, cap in (("texts", _MEM_TEXTS_MAX),
+                     ("blobs", _MEM_BLOBS_MAX)):
+        items = payload.get(key)
+        if items is None:
+            continue
+        if not isinstance(items, list):
+            raise ValueError(f"{key} must be a list")
+        if len(items) > cap:
+            raise ValueError(
+                f"{key} has too many entries: {len(items)} > {cap}")
+        for ent in items:
+            if not isinstance(ent, dict):
+                raise ValueError(f"{key} entry must be an object")
+    for ent in payload.get("texts") or []:
+        if not isinstance(ent.get("text", ""), str):
+            raise ValueError("texts entry 'text' must be a string")
+    for ent in payload.get("blobs") or []:
+        if not isinstance(ent.get("data_b64", ""), str):
+            raise ValueError("blobs entry 'data_b64' must be a string")
+
+
 def mem_import(payload: dict) -> dict:
     """復元は常に1件ずつ直列に実行する (v1.72.3)。大きな本文の
     展開が同時に走ってメモリを圧迫しないようにするため。"""
+    _mem_validate_payload(payload)
     with _MEM_IMPORT_LOCK:
         return _mem_import_locked(payload)
 

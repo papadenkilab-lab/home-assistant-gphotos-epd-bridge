@@ -10345,7 +10345,15 @@ def start_adjust_ui(port, album_urls, settings_path, token="", base_cfg=None, de
                             payload.get("format") != "epd-mem-snapshot-1":
                         return self._json(400,
                                           {"error": "bad snapshot format"})
-                    return self._json(200, bridge.mem_import(payload))
+                    try:
+                        result = bridge.mem_import(payload)
+                    except ValueError as e:
+                        # v1.72.6: 構造検証 (型・件数) で弾く。
+                        # この時点では書き込みは一切行われていない。
+                        return self._json(
+                            400, {"error": "invalid payload",
+                                  "detail": str(e)})
+                    return self._json(200, result)
                 finally:
                     _MEM_IMPORT_GATE.release()
             if self.path == "/api/backup/import":
