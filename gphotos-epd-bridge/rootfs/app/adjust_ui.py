@@ -8250,6 +8250,11 @@ load().catch(e => {
 
 _WXSTYLE_PREVIEW_CACHE = None
 
+# v1.72.4: メモリ復元 (/api/mem/import) 専用ゲート。本文の読み込みと
+# JSON 解析から1件に制限し、大きな復元が重なってもメモリ圧迫が
+# 積み上がらないようにする (bridge 側の書き込みロックとは別)。
+_MEM_IMPORT_GATE = threading.Semaphore(1)
+
 
 def _wxstyle_previews_html() -> str:
     """天気スタイル 5 種の見本画像 (v1.59)。サンプルの予報データで
@@ -9735,10 +9740,12 @@ def start_adjust_ui(port, album_urls, settings_path, token="", base_cfg=None, de
             except (BrokenPipeError, ConnectionResetError):
                 pass
 
-        def _json(self, code, obj, no_store=False):
+        def _json(self, code, obj, no_store=False, headers=None):
             body = json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode()
             self.send_response(code)
             self.send_header("Content-Type", "application/json; charset=utf-8")
+            for hk, hv in (headers or {}).items():
+                self.send_header(hk, hv)
             if no_store:
                 # v1.36.4: CDN/プロキシにキャッシュさせない応答用
                 self.send_header("Cache-Control", "no-store")
@@ -10320,17 +10327,27 @@ def start_adjust_ui(port, album_urls, settings_path, token="", base_cfg=None, de
                 # v1.40: メモリ保持スナップショットの書き戻し。
                 # 書き込みは通常経路を使うため、ディスクに書ければ
                 # ディスクへ、書けなければ再びメモリ保持になる。
-                raw = self._read_body(56 * 1024 * 1024)  # v1.72.2: 復元上限 (全体 40MiB の Base64 + 余裕)
-                if raw is None:
-                    return
+                # v1.72.4: 本文の読み込みと解析から1件に制限する
+                # 専用ゲート。埋まっていれば本文を読まずに 503。
+                if not _MEM_IMPORT_GATE.acquire(blocking=False):
+                    return self._json(503, {"error": "restore_busy"},
+                                      headers={"Retry-After": "10"})
                 try:
-                    payload = json.loads(raw or b"{}")
-                except Exception:
-                    return self._json(400, {"error": "bad json"})
-                if not isinstance(payload, dict) or \
-                        payload.get("format") != "epd-mem-snapshot-1":
-                    return self._json(400, {"error": "bad snapshot format"})
-                return self._json(200, bridge.mem_import(payload))
+                    # 本文上限は実測最大 (42.4MB) + 余裕の 48MiB
+                    raw = self._read_body(48 * 1024 * 1024)
+                    if raw is None:
+                        return
+                    try:
+                        payload = json.loads(raw or b"{}")
+                    except Exception:
+                        return self._json(400, {"error": "bad json"})
+                    if not isinstance(payload, dict) or \
+                            payload.get("format") != "epd-mem-snapshot-1":
+                        return self._json(400,
+                                          {"error": "bad snapshot format"})
+                    return self._json(200, bridge.mem_import(payload))
+                finally:
+                    _MEM_IMPORT_GATE.release()
             if self.path == "/api/backup/import":
                 # v1.45: 設定バックアップの復元。形式と内容は
                 # ui.backup_import が検証し、不正なら 400。
