@@ -246,7 +246,7 @@ def adjust_image(img: Image.Image, brightness: int = 0, contrast: float = 1.0,
 # 0 バイトファイルだけが残った)、書き込み失敗時に書きかけの残骸を
 # 消す。プレビュー配信はフォールバック読み＋.bin からの再生成
 # (自己修復) になり、一覧は中身のあるプレビューだけを表示する。
-VERSION = "1.72.2"
+VERSION = "1.72.3"
 
 # ---------------- 自動調整 (v1.14) ----------------
 # 調整値 auto=True のとき、変換対象 (パネルサイズに組み立てた後・色調整の前)
@@ -1259,7 +1259,8 @@ _MEM_RESTORE_ROOT_FILES = {
 _MEM_RESTORE_SUBDIRS = {
     "spool": {".bin", ".png", ".jpg", ".jpeg"},
     "devlog": {".json", ".log"},
-    "firmware": {".json"},  # .bin は署名検査つきの登録経路でのみ扱う
+    # firmware/ は対象外 (v1.72.3)。登録は署名検査つきの通常経路に
+    # 一本化し、メタデータも復元では戻さない。
 }
 # 容量上限 (v1.72、全体は v1.72.2 で引き締め)。実績 (最大の単体
 # 約1MiB、全体 約30MiB) に余裕を持たせた値。超過分はデコード・
@@ -1318,7 +1319,17 @@ def _mem_restore_target(entry):
     return target
 
 
+_MEM_IMPORT_LOCK = threading.Lock()
+
+
 def mem_import(payload: dict) -> dict:
+    """復元は常に1件ずつ直列に実行する (v1.72.3)。大きな本文の
+    展開が同時に走ってメモリを圧迫しないようにするため。"""
+    with _MEM_IMPORT_LOCK:
+        return _mem_import_locked(payload)
+
+
+def _mem_import_locked(payload: dict) -> dict:
     """mem_export の内容を書き戻す (v1.40)。書き込みは通常経路を
     使うため、ディスクに書ければディスクへ、書けなければ再び
     メモリ保持になる。戻り値は項目ごとの行き先 (disk/memory)。"""
