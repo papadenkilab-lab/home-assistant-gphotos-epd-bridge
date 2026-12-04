@@ -246,7 +246,7 @@ def adjust_image(img: Image.Image, brightness: int = 0, contrast: float = 1.0,
 # 0 バイトファイルだけが残った)、書き込み失敗時に書きかけの残骸を
 # 消す。プレビュー配信はフォールバック読み＋.bin からの再生成
 # (自己修復) になり、一覧は中身のあるプレビューだけを表示する。
-VERSION = "1.71.1"
+VERSION = "1.72.0"
 
 # ---------------- 自動調整 (v1.14) ----------------
 # 調整値 auto=True のとき、変換対象 (パネルサイズに組み立てた後・色調整の前)
@@ -1238,29 +1238,68 @@ def _mem_under_roots(path):
     return None
 
 
-# 復元を許可するファイル名のパターン (v1.71.1)。メモリ保持の実績が
-# ある種別のみ: 設定・状態 (*.json)、お気に入り (*.txt)、スプールと
-# ファーム (*.bin)、プレビュー (*.png / *.jpg)、端末ログ (*.log)、
-# 証明書類 (*.pem)、帯 (*.wxbin)、CSV。.env はアプリ直下の実ファイル
-# だけを例外として許可する (環境設定の保存がメモリ保持になった場合)。
-_MEM_RESTORE_EXTS = {".json", ".txt", ".bin", ".png", ".jpg", ".jpeg",
-                     ".log", ".pem", ".wxbin", ".csv"}
+# 復元を許可するファイル (v1.72 で allowlist 化)。データ直下は
+# 状態・設定ファイルの実名のみ、サブフォルダは用途ごとの拡張子のみ。
+# .env やコード類は対象に含めない。
+_MEM_RESTORE_ROOT_FILES = {
+    "acme_account_key.pem", "adjust.json", "album_cache.json",
+    "band_devices.json", "cert_jobs.json", "cert_status.json",
+    "comms.json", "device_albums.json", "device_configs.json",
+    "device_settings.json", "device_weather.json", "devices.json",
+    "favorites.json", "favorites.txt", "feed_devices.json",
+    "gas_ack_state.json", "gas_feed_contact.json", "gas_status.json",
+    "geocode_cache.json", "heartbeats.json", "messages.json",
+    "ops_settings.json", "peer_report.json", "peer_role.json",
+    "peer_seen.json", "peer_sync.json", "photo_index.json",
+    "presets.json", "seen.json", "seen_pull.json", "self_update.json",
+    "selfcert_account.json", "selfcert_state.json", "weather_cache.json",
+    "weather_loc_cache.json", "weather_sent.json",
+}
+_MEM_RESTORE_SUBDIRS = {
+    "spool": {".bin", ".png", ".jpg", ".jpeg"},
+    "devlog": {".json", ".log"},
+    "fw": {".json", ".bin"},
+}
+# 容量上限 (v1.72)。実績 (最大の単体 約1MiB、全体 約30MiB) に
+# 余裕を持たせた値。超過分はデコード・書き込みの前に読み飛ばす。
+_MEM_ITEM_MAX = 4 * 1024 * 1024
+_MEM_TOTAL_MAX = 64 * 1024 * 1024
+
+
+def _mem_rel_allowed(rel):
+    """基点からの相対パスが allowlist に合うか。単体サーバーでは
+    データフォルダがアプリ配下の data/ になるため、その場合は
+    接頭辞を外してから判定する。"""
+    import os
+    parts = rel.split(os.sep)
+    if parts[0] == "data" and len(parts) > 1:
+        parts = parts[1:]
+    if len(parts) == 1:
+        return parts[0] in _MEM_RESTORE_ROOT_FILES
+    if len(parts) == 2:
+        exts = _MEM_RESTORE_SUBDIRS.get(parts[0])
+        if exts is None:
+            return False
+        return os.path.splitext(parts[1])[1].lower() in exts
+    return False
 
 
 def _mem_name_allowed(path):
     import os
-    base = os.path.basename(path)
-    if base == ".env":
-        app = os.path.realpath(os.path.dirname(os.path.abspath(__file__)))
-        return os.path.dirname(path) == app
-    return os.path.splitext(base)[1].lower() in _MEM_RESTORE_EXTS
+    for root in _mem_restore_roots():
+        rel = os.path.relpath(path, root)
+        if rel.startswith(".."):
+            continue
+        if _mem_rel_allowed(rel):
+            return True
+    return False
 
 
 def _mem_restore_target(entry):
     """復元先パスを決める (v1.71 で許可フォルダ配下に限定し、
-    v1.71.1 でファイル名のパターン許可も追加)。
+    v1.72 で allowlist 方式に変更)。
     rel があればアプリ基準で解決し、無ければ絶対 path を使う。
-    正規化後に許可フォルダの配下で、かつ許可パターンに合う
+    正規化後に許可フォルダの配下で、かつ allowlist に合う
     ファイルでなければ None。"""
     import os
     rel = entry.get("rel")
@@ -1283,14 +1322,23 @@ def mem_import(payload: dict) -> dict:
     メモリ保持になる。戻り値は項目ごとの行き先 (disk/memory)。"""
     import base64 as _b64
     results = {"texts": [], "blobs": [], "skipped": 0}
+    total = 0
     for ent in payload.get("texts") or []:
         target = _mem_restore_target(ent)
         if not target:
             results["skipped"] += 1
             continue
-        atomic_write_text(target, ent.get("text", ""),
+        text = ent.get("text", "")
+        n = len(text.encode("utf-8"))
+        declared = ent.get("size")
+        if n > _MEM_ITEM_MAX or total + n > _MEM_TOTAL_MAX or \
+                (isinstance(declared, int) and declared > _MEM_ITEM_MAX):
+            results["skipped"] += 1
+            continue
+        atomic_write_text(target, text,
                           backup=bool(ent.get("backup")),
                           mode=ent.get("mode"))
+        total += n
         where = "memory" if _mem_text_get(target) is not None else "disk"
         results["texts"].append({"path": target, "where": where})
     for ent in payload.get("blobs") or []:
@@ -1298,11 +1346,23 @@ def mem_import(payload: dict) -> dict:
         if not target:
             results["skipped"] += 1
             continue
+        b64 = ent.get("data_b64", "")
+        declared = ent.get("size")
+        # デコード前に、宣言サイズと Base64 長からの上限で弾く
+        if (isinstance(declared, int) and declared > _MEM_ITEM_MAX) or \
+                (len(b64) * 3) // 4 > _MEM_ITEM_MAX:
+            results["skipped"] += 1
+            continue
         try:
-            data = _b64.b64decode(ent.get("data_b64", ""))
+            data = _b64.b64decode(b64)
         except Exception:
+            results["skipped"] += 1
+            continue
+        if len(data) > _MEM_ITEM_MAX or total + len(data) > _MEM_TOTAL_MAX:
+            results["skipped"] += 1
             continue
         ok = store_bytes_with_fallback(target, data)
+        total += len(data)
         results["blobs"].append({"path": target,
                                  "where": "disk" if ok else "memory"})
     results["text_count"] = len(results["texts"])

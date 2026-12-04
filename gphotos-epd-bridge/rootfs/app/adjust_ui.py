@@ -10320,7 +10320,7 @@ def start_adjust_ui(port, album_urls, settings_path, token="", base_cfg=None, de
                 # v1.40: メモリ保持スナップショットの書き戻し。
                 # 書き込みは通常経路を使うため、ディスクに書ければ
                 # ディスクへ、書けなければ再びメモリ保持になる。
-                raw = self._read_body(384 * 1024 * 1024)
+                raw = self._read_body(96 * 1024 * 1024)  # v1.72: 復元上限 (全体 64MiB の Base64 + 余裕)
                 if raw is None:
                     return
                 try:
