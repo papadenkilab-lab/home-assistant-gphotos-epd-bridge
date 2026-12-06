@@ -246,7 +246,7 @@ def adjust_image(img: Image.Image, brightness: int = 0, contrast: float = 1.0,
 # 0 バイトファイルだけが残った)、書き込み失敗時に書きかけの残骸を
 # 消す。プレビュー配信はフォールバック読み＋.bin からの再生成
 # (自己修復) になり、一覧は中身のあるプレビューだけを表示する。
-VERSION = "1.72.6"
+VERSION = "1.73.0"
 
 # ---------------- 自動調整 (v1.14) ----------------
 # 調整値 auto=True のとき、変換対象 (パネルサイズに組み立てた後・色調整の前)
@@ -5903,7 +5903,7 @@ def gas_mirror_tick(data_dir: Path, spool_dir, ops_path=None) -> None:
     if cfg is None or spool_dir is None:
         return
     url, secret = cfg
-    lst = _gas_admin(url, secret, "list")
+    lst = _gas_admin(url, secret, "list", timeout=240)  # v1.73.0: 一覧だけ余裕を持たせる
     if lst is None:
         _gas_write_status(data_dir, ok=False,
                           error="GAS に到達できないか合言葉が違います")
