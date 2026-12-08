@@ -7938,6 +7938,7 @@ th { text-align: left; padding: 2px 8px 2px 0; }
 <div><label>終了<input type="time" id="f_photo_end"></label></div>
 <div><label>写真の取得間隔 (分)<input type="number" id="f_photo_min" min="1" max="1440"></label></div>
 <div><label>1日あたりの新規上限 (件、0=無制限)<input type="number" id="f_day_max" min="0" max="50"></label></div>
+<div><label>遠隔設定の確認間隔 (分)<input type="number" id="f_cfg_min" min="5" max="1440"></label></div>
 </div>
 <h3>ネットワーク</h3>
 <div class="grid">
@@ -8013,6 +8014,7 @@ function fillForm() {
   pick("plurl", "f_plurl"); pick("plurl2", "f_plurl2"); pick("plurl3", "f_plurl3");
   pick("pull_min", "f_pull_min"); pick("rot_min", "f_rot_min");
   pick("photo_min", "f_photo_min"); pick("day_max", "f_day_max");
+  pick("cfg_min", "f_cfg_min");
   pick("hburl", "f_hburl"); pick("hburl2", "f_hburl2"); pick("hburl3", "f_hburl3"); pick("hb_min", "f_hb_min");
   pick("ota_url", "f_ota_url"); pick("ota_url2", "f_ota_url2"); pick("ota_url3", "f_ota_url3"); pick("ota_hours", "f_ota_hours");
   pick("band_wait_cap_min", "f_band_wait_cap_min");
@@ -8084,6 +8086,7 @@ function fillForm() {
   rows.push(["写真プル 終了", fmtMin(cur.photo_end)]);
   rows.push(["写真プル 取得間隔", cur.photo_min !== undefined ? escDev(cur.photo_min) + " 分" : "(未報告)"]);
   rows.push(["写真プル 1日あたりの新規上限", cur.day_max !== undefined ? (cur.day_max === 0 ? "無制限" : escDev(cur.day_max) + " 件") : "(未報告)"]);
+  rows.push(["遠隔設定の確認間隔", cur.cfg_min !== undefined ? escDev(cur.cfg_min) + " 分" : "(未報告)"]);
   rows.push(["LED 明るさ", fmtV(cur.led_bright)]);
   rows.push(["LED 夜間は消灯", fmtBool(cur.led_night_off)]);
   rows.push(["LED 状態別の色と点滅", fmtV(cur.led_colors)]);
@@ -8186,7 +8189,7 @@ document.getElementById("reserve").addEventListener("click", async () => {
       if (confirm(k + " を空 (クリア) で配信しますか")) cfg[k] = "";
     }
   }
-  for (const [id, k] of [["f_pull_min", "pull_min"], ["f_rot_min", "rot_min"], ["f_hb_min", "hb_min"], ["f_ota_hours", "ota_hours"], ["f_band_wait_cap_min", "band_wait_cap_min"], ["f_photo_min", "photo_min"], ["f_day_max", "day_max"]]) {
+  for (const [id, k] of [["f_pull_min", "pull_min"], ["f_rot_min", "rot_min"], ["f_hb_min", "hb_min"], ["f_ota_hours", "ota_hours"], ["f_band_wait_cap_min", "band_wait_cap_min"], ["f_photo_min", "photo_min"], ["f_day_max", "day_max"], ["f_cfg_min", "cfg_min"]]) {
     if (v(id)) cfg[k] = parseInt(v(id), 10);
   }
   for (const [id, k] of [["f_ota_en", "ota_en"], ["f_night_en", "night_en"], ["f_photo_en", "photo_en"], ["f_led_night_off", "led_night_off"], ["f_led_access", "led_access"], ["f_wan_public", "wan_public"], ["f_band_wait_pause_feed", "band_wait_pause_feed"], ["f_band_wait_pause_hb", "band_wait_pause_hb"], ["f_band_wait_pause_ota", "band_wait_pause_ota"]]) {
@@ -9045,6 +9048,7 @@ _HB_NUM_KEYS = frozenset({
     "band_wait_cap_min", "band_wait_fallback",  # v1.40.8: FW v2.51 の帯待ち現在値
     "photo_start", "photo_end",  # v1.70: FW v2.88 の写真プル時間帯の現在値
     "photo_min", "day_max",  # v1.74: FW v2.92 の写真プル分離の現在値
+    "cfg_min",  # v1.75: FW v2.93 の確認間隔の現在値
 })
 _HB_BOOL_KEYS = frozenset({
     "ota_en", "wan_public", "night_en", "led_night_off",
