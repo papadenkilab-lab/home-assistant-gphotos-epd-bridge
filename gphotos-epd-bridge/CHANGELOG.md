@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.78.0
+- GASミラーの担当範囲 (GAS_MIRROR_OWNER): dv 指定で変種版だけを担当し標準版・favoritesに触れない。HAとHoodyが同じGASフォルダをミラーしても消し合わない
+
 ## 1.77.0
 - 日本語フォント候補に Takao 明朝・fonts-japanese-mincho・WenQuanYi を追加 (Hoody 等、同梱フォントが無い環境で漢字が豆腐になる問題)
 

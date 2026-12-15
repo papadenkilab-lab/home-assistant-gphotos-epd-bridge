@@ -246,7 +246,7 @@ def adjust_image(img: Image.Image, brightness: int = 0, contrast: float = 1.0,
 # 0 バイトファイルだけが残った)、書き込み失敗時に書きかけの残骸を
 # 消す。プレビュー配信はフォールバック読み＋.bin からの再生成
 # (自己修復) になり、一覧は中身のあるプレビューだけを表示する。
-VERSION = "1.77.0"
+VERSION = "1.78.0"
 
 # ---------------- 自動調整 (v1.14) ----------------
 # 調整値 auto=True のとき、変換対象 (パネルサイズに組み立てた後・色調整の前)
@@ -5881,6 +5881,21 @@ def _gas_desired(spool_dir: Path) -> dict:
     return desired
 
 
+def _gas_owner_scope() -> str:
+    """GAS_MIRROR_OWNER: all=従来どおり全件 (既定) / dv=変種版
+    (_dv付き) だけを担当し、標準版と favorites.txt には触れない。
+    HA (all) と Hoody (dv) のように複数サーバーが同じ GAS フォルダを
+    ミラーしても、互いの担当分を消し合わないための分担 (v1.78)。"""
+    v = os.environ.get("GAS_MIRROR_OWNER", "").strip().lower()
+    return v if v in ("all", "dv") else "all"
+
+
+def _gas_in_scope(name: str, scope: str) -> bool:
+    if scope == "dv":
+        return "_dv" in name
+    return True
+
+
 GAS_PUT_MAX_PER_TICK = 30  # v1.57 (A): 1 tick の put 上限
 
 
@@ -5948,7 +5963,10 @@ def gas_mirror_tick(data_dir: Path, spool_dir, ops_path=None) -> None:
         _gas_comms_summary(data_dir, status)
         return
 
-    desired = _gas_desired(spool_dir)
+    scope = _gas_owner_scope()
+    desired = {n: p for n, p in _gas_desired(spool_dir).items()
+               if _gas_in_scope(n, scope)}
+    remote_bins = [n for n in remote_bins if _gas_in_scope(n, scope)]
 
     # v1.57 (A): 削除は put より先に行う (大量の put が残って
     # いても、配信済みの削除が後ろに並ばないように)。
@@ -5962,9 +5980,9 @@ def gas_mirror_tick(data_dir: Path, spool_dir, ops_path=None) -> None:
                     status.setdefault("first_del", name)
                     print(f"  gas: delete {name}")
 
-    fav = _gas_favorites_body(data_dir)
+    fav = _gas_favorites_body(data_dir) if scope == "all" else None
     r = remote.get("favorites.txt")
-    if not r or str(r.get("md5") or "") != hashlib.md5(fav).hexdigest():
+    if fav is not None and (not r or str(r.get("md5") or "") != hashlib.md5(fav).hexdigest()):
         if _gas_admin(url, secret, "put", name="favorites.txt",
                       data_b64=base64.b64encode(fav).decode("ascii")):
             print("  gas: put favorites.txt")
