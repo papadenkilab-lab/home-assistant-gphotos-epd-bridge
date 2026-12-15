@@ -9819,7 +9819,7 @@ def start_adjust_ui(port, album_urls, settings_path, token="", base_cfg=None, de
                     pass
             return False
 
-        def _authed_device(self, device_id=None):
+        def _authed_device(self, device_id=None, bootstrap=False):
             # v1.38 (#6 段階A): 端末向けエンドポイント用。マスター
             # (_authed と同じ受理) に加えて、当該端末の導出トークン
             # (HMAC-SHA256(マスター, device_id)) も受理する。
@@ -9827,6 +9827,12 @@ def start_adjust_ui(port, album_urls, settings_path, token="", base_cfg=None, de
             # 受理を止め、導出のみにする (信頼プロキシ経由の
             # Ingress は _authed と同じく別扱いで残す)。
             # 管理系 /api/* は従来どおり _authed (マスターのみ)。
+            # v1.76.0: bootstrap=True (ハートビート受け口のみ) の
+            # ときは段階Dでもマスターを受理する。新規端末は導出
+            # トークンをまだ持たず、ハートビート応答の "auth" で
+            # 受け取るのが唯一の入手経路のため、ここを塞ぐと
+            # セットアップ自体ができない (2026-12-15 unit1 で実測)。
+            # 他の端末向け受け口は従来どおり導出のみ。
             _ing = self.headers.get("X-Ingress-Path")
             if _ing:
                 src = self.client_address[0] if self.client_address else ""
@@ -9841,7 +9847,7 @@ def start_adjust_ui(port, album_urls, settings_path, token="", base_cfg=None, de
                 if dt and _hmac.compare_digest(
                         given.encode("utf-8"), dt.encode("utf-8")):
                     return True
-            if bridge.derived_only():
+            if bridge.derived_only() and not bootstrap:
                 return False
             return self._authed()
 
@@ -10272,8 +10278,17 @@ def start_adjust_ui(port, album_urls, settings_path, token="", base_cfg=None, de
                 hdr_dev = self.headers.get("X-Device-Id") or ""
                 if hdr_dev and body_dev and hdr_dev != body_dev:
                     return self._send_auth_required()
-                if not self._authed_device(body_dev or hdr_dev):
+                if not self._authed_device(body_dev or hdr_dev,
+                                           bootstrap=True):
                     return self._send_auth_required()
+                # v1.76.0: マスターで来たハートビートはブート
+                # ストラップとして履歴に残す (導出で来た通常分と
+                # 区別できるように)。
+                _dt = bridge.device_token(token, body_dev) if body_dev else ""
+                _given = self.headers.get("X-API-Token") or ""
+                if _given and _given != _dt:
+                    ui.comms_record(name, "heartbeat", True,
+                                    "ブートストラップ (マスター認証)")
                 payload = _clean_heartbeat_payload(payload)
                 ui.heartbeat_record(name, payload, self._src_ip())
                 # v1.32 (⑧): 端末が申告した srv (サーバー設定の写し)
