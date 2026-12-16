@@ -246,7 +246,7 @@ def adjust_image(img: Image.Image, brightness: int = 0, contrast: float = 1.0,
 # 0 バイトファイルだけが残った)、書き込み失敗時に書きかけの残骸を
 # 消す。プレビュー配信はフォールバック読み＋.bin からの再生成
 # (自己修復) になり、一覧は中身のあるプレビューだけを表示する。
-VERSION = "1.80.0"
+VERSION = "1.81.0"
 
 # ---------------- 自動調整 (v1.14) ----------------
 # 調整値 auto=True のとき、変換対象 (パネルサイズに組み立てた後・色調整の前)
@@ -6013,6 +6013,33 @@ def gas_mirror_tick(data_dir: Path, spool_dir, ops_path=None) -> None:
             status["puts"] += 1
             status.setdefault("first_put", name)
             print(f"  gas: put {name} ({len(data)} bytes)")
+    # v1.81.0: 端末別帯設定 (位置・向き・回転・地点) を GAS の
+    # wxconfig へ同期する。変わったときだけ GAS 側で保存される。
+    try:
+        devs = {}
+        ds = load_json_file(data_dir / "device_settings.json", {}) or {}
+        dw = load_device_weather(data_dir / DEVICE_WEATHER_NAME)
+        for name, entry in (ds.items() if isinstance(ds, dict) else []):
+            if not isinstance(entry, dict):
+                continue
+            d = {}
+            if entry.get("weather_pos") in ("top", "bottom"):
+                d["pos"] = entry["weather_pos"]
+            if entry.get("orientation") in ("portrait", "landscape"):
+                d["orientation"] = entry["orientation"]
+            if entry.get("rotate") in (-90, 90, "-90", "90"):
+                d["rotate"] = int(entry["rotate"])
+            w = dw.get(name) if isinstance(dw, dict) else None
+            if isinstance(w, dict):
+                for k in ("lat", "lon", "label"):
+                    if w.get(k) is not None:
+                        d[k] = w[k]
+            if d:
+                devs[str(name)] = d
+        if devs:
+            _gas_admin(url, secret, "wx_sync", devices=devs)
+    except Exception as e:
+        print(f"  gas: wx_sync error: {e}")
     _gas_write_status(data_dir, **status)
     _gas_comms_summary(data_dir, status)
 
