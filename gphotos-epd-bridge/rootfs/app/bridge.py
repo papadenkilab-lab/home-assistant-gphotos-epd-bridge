@@ -246,7 +246,7 @@ def adjust_image(img: Image.Image, brightness: int = 0, contrast: float = 1.0,
 # 0 バイトファイルだけが残った)、書き込み失敗時に書きかけの残骸を
 # 消す。プレビュー配信はフォールバック読み＋.bin からの再生成
 # (自己修復) になり、一覧は中身のあるプレビューだけを表示する。
-VERSION = "1.79.0"
+VERSION = "1.80.0"
 
 # ---------------- 自動調整 (v1.14) ----------------
 # 調整値 auto=True のとき、変換対象 (パネルサイズに組み立てた後・色調整の前)
@@ -5887,10 +5887,18 @@ def _gas_owner_scope() -> str:
     HA (all) と Hoody (dv) のように複数サーバーが同じ GAS フォルダを
     ミラーしても、互いの担当分を消し合わないための分担 (v1.78)。"""
     v = os.environ.get("GAS_MIRROR_OWNER", "").strip().lower()
-    return v if v in ("all", "dv") else "all"
+    if v == "all" or v == "dv" or (v.startswith("dv") and len(v) == 8
+                                   and all(c in "0123456789abcdef"
+                                           for c in v[2:])):
+        return v
+    return "all"
 
 
 def _gas_in_scope(name: str, scope: str) -> bool:
+    # dv<6桁タグ> はその端末の変種版だけ (他端末の変種版を消さない)。
+    # 素の dv は全変種版 (単一発行者時代の互換)。
+    if scope.startswith("dv") and len(scope) == 8:
+        return name.endswith("_" + scope + ".bin")
     if scope == "dv":
         return "_dv" in name
     return True
