@@ -246,7 +246,7 @@ def adjust_image(img: Image.Image, brightness: int = 0, contrast: float = 1.0,
 # 0 バイトファイルだけが残った)、書き込み失敗時に書きかけの残骸を
 # 消す。プレビュー配信はフォールバック読み＋.bin からの再生成
 # (自己修復) になり、一覧は中身のあるプレビューだけを表示する。
-VERSION = "1.78.0"
+VERSION = "1.79.0"
 
 # ---------------- 自動調整 (v1.14) ----------------
 # 調整値 auto=True のとき、変換対象 (パネルサイズに組み立てた後・色調整の前)
@@ -2338,14 +2338,14 @@ def _wx_draw_temp_pair(dr, x, ty, d, font, fg):
     単位記号は付けない (v1.61、午前・午後式用)。"""
     if d.get("tmax") is not None:
         t = f"{d['tmax']}"
-        dr.text((x, ty), t, font=font, fill=WX_RED)
+        dr.text((x, ty), t, font=font, fill=WX_RED, stroke_width=1, stroke_fill=WX_RED)
         x += _wx_text_w(dr, t, font)
     if d.get("tmax") is not None and d.get("tmin") is not None:
-        dr.text((x, ty), "/", font=font, fill=fg)
+        dr.text((x, ty), "/", font=font, fill=fg, stroke_width=1, stroke_fill=fg)
         x += _wx_text_w(dr, "/", font)
     if d.get("tmin") is not None:
         t = f"{d['tmin']}"
-        dr.text((x, ty), t, font=font, fill=WX_BLUE)
+        dr.text((x, ty), t, font=font, fill=WX_BLUE, stroke_width=1, stroke_fill=WX_BLUE)
         x += _wx_text_w(dr, t, font)
     return x
 
@@ -2452,10 +2452,10 @@ def _draw_weather_today(dr, avail_w, sh, days, x0, y0, fg) -> bool:
             except Exception:
                 label = ""
         if label:
-            dr.text((tx, ty1), label, font=font_d, fill=fg)
+            dr.text((tx, ty1), label, font=font_d, fill=fg, stroke_width=1, stroke_fill=fg)
         x = tx
         for t, c in _temp_segs(d, font_t):
-            dr.text((x, ty2), t, font=font_t, fill=c)
+            dr.text((x, ty2), t, font=font_t, fill=c, stroke_width=1, stroke_fill=c)
             x += _wx_text_w(dr, t, font_t)
     return True
 
@@ -2542,9 +2542,9 @@ def _draw_weather_ampm(dr, avail_w, sh, days, x0, y0, fg,
         if gi:
             x += day_gap
         if date_txt:
-            dr.text((x, ty_l), date_txt, font=font_l, fill=fg)
+            dr.text((x, ty_l), date_txt, font=font_l, fill=fg, stroke_width=1, stroke_fill=fg)
             x += _wx_text_w(dr, date_txt, font_l) + gap
-        dr.text((x, ty_l), label, font=font_l, fill=fg)
+        dr.text((x, ty_l), label, font=font_l, fill=fg, stroke_width=1, stroke_fill=fg)
         x += _wx_text_w(dr, label, font_l)
         if kind:
             x += gap
@@ -2603,7 +2603,7 @@ def _draw_weather_hourly(dr, avail_w, sh, wx, x0, y0, fg,
         t = str(int(ent["h"]))
         tw = _wx_text_w(dr, t, font_h)
         dr.text((x + (icon_s - tw) / 2, label_y),
-                t, font=font_h, fill=fg)
+                t, font=font_h, fill=fg, stroke_width=1, stroke_fill=fg)
         kind = ent["kind"]
         if ent.get("night"):
             # 夜 (日の入り後〜日の出前) の晴れは月のマークにする
@@ -2615,7 +2615,7 @@ def _draw_weather_hourly(dr, avail_w, sh, wx, x0, y0, fg,
             tt = f"{ent['temp']}"
             tw2 = _wx_text_w(dr, tt, font_t)
             dr.text((x + (icon_s - tw2) / 2, temp_y), tt,
-                    font=font_t, fill=fg)
+                    font=font_t, fill=fg, stroke_width=1, stroke_fill=fg)
         x += cell_w
     return True
 
@@ -2670,7 +2670,7 @@ def _draw_weather_weekly(dr, avail_w, sh, wx, x0, y0, fg) -> bool:
         if wd:
             tw = _wx_text_w(dr, wd, font_w)
             dr.text((cx + (cell_w - tw) / 2, wd_y), wd,
-                    font=font_w, fill=fg)
+                    font=font_w, fill=fg, stroke_width=1, stroke_fill=fg)
         if d.get("kind"):
             draw_weather_icon(dr, d["kind"],
                               cx + (cell_w - icon_s) / 2, icon_y,
@@ -2686,7 +2686,7 @@ def _draw_weather_weekly(dr, avail_w, sh, wx, x0, y0, fg) -> bool:
         tw = sum(_wx_text_w(dr, s, font_t) for s, _c in parts)
         tx = cx + (cell_w - tw) / 2
         for s, c in parts:
-            dr.text((tx, temp_y), s, font=font_t, fill=c)
+            dr.text((tx, temp_y), s, font=font_t, fill=c, stroke_width=1, stroke_fill=c)
             tx += _wx_text_w(dr, s, font_t)
     return True
 
@@ -3068,7 +3068,7 @@ def _draw_message(dr, text: str, fg, x0: int, y0: int, w: int, h: int):
     ty = y0 + (h - total_h) // 2 - bb[1]
     for i, line in enumerate(lines):
         lw = dr.textlength(line, font=font)
-        dr.text((x0 + (w - lw) / 2, ty + i * lh), line, font=font, fill=fg)
+        dr.text((x0 + (w - lw) / 2, ty + i * lh), line, font=font, fill=fg, stroke_width=1, stroke_fill=fg)
 
 
 def render_message_strip(panel: str, adj: dict, text: str,

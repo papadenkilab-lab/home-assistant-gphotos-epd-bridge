@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.79.0
+- 帯・メッセージボードの文字に同色の縁取り (stroke_width=1) を追加し太く見せる
+
 ## 1.78.0
 - GASミラーの担当範囲 (GAS_MIRROR_OWNER): dv 指定で変種版だけを担当し標準版・favoritesに触れない。HAとHoodyが同じGASフォルダをミラーしても消し合わない
 
