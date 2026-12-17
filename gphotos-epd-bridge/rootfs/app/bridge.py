@@ -246,7 +246,7 @@ def adjust_image(img: Image.Image, brightness: int = 0, contrast: float = 1.0,
 # 0 バイトファイルだけが残った)、書き込み失敗時に書きかけの残骸を
 # 消す。プレビュー配信はフォールバック読み＋.bin からの再生成
 # (自己修復) になり、一覧は中身のあるプレビューだけを表示する。
-VERSION = "1.82.0"
+VERSION = "1.82.1"
 
 # ---------------- 自動調整 (v1.14) ----------------
 # 調整値 auto=True のとき、変換対象 (パネルサイズに組み立てた後・色調整の前)
@@ -5886,27 +5886,32 @@ def _gas_owner_scope() -> str:
     (_dv付き) だけを担当し、標準版と favorites.txt には触れない。
     HA (all) と Hoody (dv) のように複数サーバーが同じ GAS フォルダを
     ミラーしても、互いの担当分を消し合わないための分担 (v1.78)。
-    exclude-dv<タグ>=その端末の変種版以外すべて (v1.82)。"""
+    exclude-dv<タグ>=その端末の変種版以外すべて (v1.82)。
+    dv<タグ> / exclude-dv<タグ> ともカンマ区切りで複数タグ可 (v1.82.1)。"""
     v = os.environ.get("GAS_MIRROR_OWNER", "").strip().lower()
-    if v == "all" or v == "dv" or (v.startswith("dv") and len(v) == 8
-                                   and all(c in "0123456789abcdef"
-                                           for c in v[2:])):
+    if v in ("all", "dv"):
         return v
-    # exclude-dv<6桁タグ>: その端末の変種版以外すべてを担当 (v1.82)。
-    # HA (all) が自分のスプールに無い他サーバー担当の変種版を消す競合回避。
-    if (v.startswith("exclude-dv") and len(v) == 16
-            and all(c in "0123456789abcdef" for c in v[10:])):
-        return v
+    # dv<タグ>[,dv<タグ>...] / exclude-dv<タグ>[,dv<タグ>...]
+    # exclude- はその端末群の変種版以外すべてを担当。HA (all) が自分の
+    # スプールに無い他サーバー担当の変種版を消す競合回避 (v1.82)。
+    body = v[len("exclude-"):] if v.startswith("exclude-") else v
+    tags = [t.strip() for t in body.split(",")]
+    if tags and all(len(t) == 8 and t.startswith("dv")
+                    and all(c in "0123456789abcdef" for c in t[2:])
+                    for t in tags):
+        return ("exclude-" if v.startswith("exclude-") else "") + ",".join(tags)
     return "all"
 
 
 def _gas_in_scope(name: str, scope: str) -> bool:
-    # dv<6桁タグ> はその端末の変種版だけ (他端末の変種版を消さない)。
+    # dv<タグ> はその端末の変種版だけ (他端末の変種版を消さない)。
     # 素の dv は全変種版 (単一発行者時代の互換)。
-    if scope.startswith("exclude-dv") and len(scope) == 16:
-        return not name.endswith("_" + scope[8:] + ".bin")
-    if scope.startswith("dv") and len(scope) == 8:
-        return name.endswith("_" + scope + ".bin")
+    # カンマ区切りの複数タグにも対応 (v1.82.1)。
+    if scope.startswith("exclude-"):
+        return not any(name.endswith("_" + t + ".bin")
+                       for t in scope[len("exclude-"):].split(","))
+    if scope.startswith("dv") and scope != "dv":
+        return any(name.endswith("_" + t + ".bin") for t in scope.split(","))
     if scope == "dv":
         return "_dv" in name
     return True
