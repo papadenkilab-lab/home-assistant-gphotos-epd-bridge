@@ -1,5 +1,5 @@
 name: "Google Photos E-Paper Bridge"
-version: 1.81.0
+version: 1.82.0
 slug: "gphotos_epd_bridge"
 description: "Fetches photos from a Google Photos shared album (link sharing), converts them for the GDEP073E01 7-color e-paper (800x480) and uploads them to the ESP32 frame on the LAN."
 arch:
@@ -57,6 +57,7 @@ options:
   push_device_token: "master"
   gas_mirror: false
   gas_feed_url: ""
+  gas_mirror_owner: ""
   gas_admin_secret: ""
 schema:
   album_url: str
@@ -98,4 +99,5 @@ schema:
   push_device_token: list(master|derived)
   gas_mirror: bool
   gas_feed_url: str
+  gas_mirror_owner: str?
   gas_admin_secret: password

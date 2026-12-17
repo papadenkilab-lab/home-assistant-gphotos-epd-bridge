@@ -1013,6 +1013,9 @@ def main():
     os.environ["GAS_FEED_URL"] = str(opt.get("gas_feed_url") or "").strip()
     os.environ["GAS_ADMIN_SECRET"] = \
         str(opt.get("gas_admin_secret") or "").strip()
+    # v1.82: GAS ミラーの担当範囲 (例 exclude-dv92af2d)。
+    os.environ["GAS_MIRROR_OWNER"] = \
+        str(opt.get("gas_mirror_owner") or "").strip()
 
     # v1.45: 通知 Webhook の汎用化。notify_webhook があれば
     # NOTIFY_WEBHOOK_URL へ、従来の discord_webhook は互換として

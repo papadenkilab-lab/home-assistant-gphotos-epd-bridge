@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.82.0
+- GAS_MIRROR_OWNER=exclude-dv<タグ> を追加 (その端末の変種版以外すべてを担当)。HAアドオンに gas_mirror_owner オプションを追加し、他サーバー担当の変種版を削除するミラー競合を解消できるようにした
+
 ## 1.81.0
 - 端末別帯設定 (位置・向き・回転・地点) を GAS wxconfig へ同期
 
