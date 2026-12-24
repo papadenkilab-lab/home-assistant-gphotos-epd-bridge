@@ -6116,7 +6116,7 @@ function renderDevSettings(j) {
     wp.value = cur.wan_public !== undefined ? (cur.wan_public ? "1" : "0") : "";
     ctrls.wan_public = wp;
     mk("宅外公開", wp);
-    for (const [key, label, ph] of [["band_height", "帯のサイズ (%)", "50〜200"], ["date_size", "撮影日のサイズ (px)", "10〜120"], ["brightness", "明るさ", "-100〜100"]]) {
+    for (const [key, label, ph] of [["band_height", "帯のサイズ (%)", "50〜200"], ["date_size", "撮影日のサイズ (px)", "10〜120"], ["date_outline", "撮影日・場所の縁取り (px)", "0〜12"], ["brightness", "明るさ", "-100〜100"]]) {
       const inp = document.createElement("input");
       inp.type = "number"; inp.placeholder = "全体に従う (" + ph + ")";
       inp.style.flex = "1";
@@ -6139,7 +6139,7 @@ function renderDevSettings(j) {
       }
       if (ds.value !== "") ent.date_stamp = ds.value === "1";
       if (wp.value !== "") ent.wan_public = wp.value === "1";
-      for (const key of ["band_height", "date_size", "brightness"]) {
+      for (const key of ["band_height", "date_size", "date_outline", "brightness"]) {
         const v = ctrls[key].value.trim();
         if (v !== "") ent[key] = parseInt(v, 10);
       }

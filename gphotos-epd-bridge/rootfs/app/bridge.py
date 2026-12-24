@@ -246,7 +246,7 @@ def adjust_image(img: Image.Image, brightness: int = 0, contrast: float = 1.0,
 # 0 バイトファイルだけが残った)、書き込み失敗時に書きかけの残骸を
 # 消す。プレビュー配信はフォールバック読み＋.bin からの再生成
 # (自己修復) になり、一覧は中身のあるプレビューだけを表示する。
-VERSION = "1.83.0"
+VERSION = "1.84.0"
 
 # ---------------- 自動調整 (v1.14) ----------------
 # 調整値 auto=True のとき、変換対象 (パネルサイズに組み立てた後・色調整の前)
@@ -3477,13 +3477,14 @@ DEVICE_SETTINGS_CHOICES = {
 DEVICE_SETTINGS_INT_RANGES = {
     "band_height": (50, 200),
     "date_size": (10, 120),
+    "date_outline": (0, 12),
     "brightness": (-100, 100),
 }
 # パラメータ系 (convert_to_bin の引数・候補フィルタに効く) と
 # adj 系 (端末の変換用 adj に上書きする) の振り分け
 DEVICE_SETTINGS_PARAM_KEYS = ("orientation", "rotate", "aspect", "fit")
 DEVICE_SETTINGS_ADJ_KEYS = ("weather_pos", "weather_bg", "weather_style",
-                            "band_height", "date_stamp", "date_size",
+                            "band_height", "date_stamp", "date_size", "date_outline",
                             "brightness")
 
 
