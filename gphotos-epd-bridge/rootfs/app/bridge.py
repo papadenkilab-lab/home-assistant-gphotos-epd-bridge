@@ -246,7 +246,7 @@ def adjust_image(img: Image.Image, brightness: int = 0, contrast: float = 1.0,
 # 0 バイトファイルだけが残った)、書き込み失敗時に書きかけの残骸を
 # 消す。プレビュー配信はフォールバック読み＋.bin からの再生成
 # (自己修復) になり、一覧は中身のあるプレビューだけを表示する。
-VERSION = "1.85.0"
+VERSION = "1.86.0"
 
 # ---------------- 自動調整 (v1.14) ----------------
 # 調整値 auto=True のとき、変換対象 (パネルサイズに組み立てた後・色調整の前)
@@ -6067,6 +6067,8 @@ def gas_mirror_tick(data_dir: Path, spool_dir, ops_path=None) -> None:
                 d["orientation"] = entry["orientation"]
             if entry.get("rotate") in (-90, 90, "-90", "90"):
                 d["rotate"] = int(entry["rotate"])
+            if entry.get("band_layout") in ("standard", "large_top"):
+                d["band_layout"] = entry["band_layout"]
             w = dw.get(name) if isinstance(dw, dict) else None
             if isinstance(w, dict):
                 for k in ("lat", "lon", "label"):

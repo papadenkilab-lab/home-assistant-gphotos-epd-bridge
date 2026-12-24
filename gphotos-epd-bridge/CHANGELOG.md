@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.86.0
+- GAS帯同期 (wx_sync) に band_layout を追加。GAS生成帯も端末別レイアウト (large_top) に対応
+
 ## 1.85.0
 - 端末別設定に band_layout (帯のレイアウト) を追加。large_top では今日明日式の帯で降水確率を出さず、日付と最高/最低気温を同じ大きさに拡大して上寄せする (勝浦向け)。未設定・standard は従来どおり
 
