@@ -246,7 +246,7 @@ def adjust_image(img: Image.Image, brightness: int = 0, contrast: float = 1.0,
 # 0 バイトファイルだけが残った)、書き込み失敗時に書きかけの残骸を
 # 消す。プレビュー配信はフォールバック読み＋.bin からの再生成
 # (自己修復) になり、一覧は中身のあるプレビューだけを表示する。
-VERSION = "1.84.0"
+VERSION = "1.85.0"
 
 # ---------------- 自動調整 (v1.14) ----------------
 # 調整値 auto=True のとき、変換対象 (パネルサイズに組み立てた後・色調整の前)
@@ -2315,7 +2315,7 @@ def _draw_weather_styled(dr, avail_w: int, sh: int, wx: dict, adj: dict,
     days = (wx or {}).get("days") or []
     drawn = False
     if style == "arrow":
-        drawn = _draw_weather_today(dr, avail_w, sh, days, x0, y0, fg)
+        drawn = _draw_weather_today(dr, avail_w, sh, days, x0, y0, fg, adj)
     elif style == "ampm":
         drawn = _draw_weather_ampm(dr, avail_w, sh, days, x0, y0, fg,
                                    now=now)
@@ -2325,7 +2325,7 @@ def _draw_weather_styled(dr, avail_w: int, sh: int, wx: dict, adj: dict,
     elif style == "weekly":
         drawn = _draw_weather_weekly(dr, avail_w, sh, wx, x0, y0, fg)
     if not drawn and style != "arrow":
-        _draw_weather_today(dr, avail_w, sh, days, x0, y0, fg)
+        _draw_weather_today(dr, avail_w, sh, days, x0, y0, fg, adj)
 
 
 def _wx_text_w(dr, text, font) -> int:
@@ -2400,57 +2400,78 @@ def _wx_draw_spec_icon(dr, spec, bx, by, b, fg):
                     (sx + ss * 0.484, sy + ss * 0.672)], fill=(0, 0, 0))
 
 
-def _draw_weather_today(dr, avail_w, sh, days, x0, y0, fg) -> bool:
+def _draw_weather_today(dr, avail_w, sh, days, x0, y0, fg,
+                        adj=None) -> bool:
     """今日明日式 (v1.60、旧カーブ矢印を GAS 側の帯に完全準拠させて
     改名): 今日・明日の 2 日分を半分ずつ並べ、各日は「合成アイコン
     + 日付 (M/D（曜）) / 最高℃・最低℃・降水確率」の GAS 帯と同じ
-    レイアウト。日本語の天気名は出さない。日が無ければ False。"""
+    レイアウト。日本語の天気名は出さない。日が無ければ False。
+    v1.85: adj の band_layout=large_top のときは降水確率を出さず、
+    日付と気温を同じ大きさ (帯高さの37.5%) に拡大して上寄せする
+    (端末別設定で勝浦だけに適用する想定)。"""
     groups = [d for d in (days or [])[:2]]
     if not groups:
         return False
+    large = (adj or {}).get("band_layout") == "large_top"
     cell_w = avail_w / 2
     b = sh * 0.88
-    font_d = _load_font_cjk(max(8, int(sh * 0.278)))
-    size_t = max(8, int(sh * 0.231))
+    if large:
+        size_d = size_t = max(8, int(sh * 0.375))
+    else:
+        size_d = max(8, int(sh * 0.278))
+        size_t = max(8, int(sh * 0.231))
+    font_d = _load_font_cjk(size_d)
+
+    def _label(d):
+        if not d.get("date"):
+            return ""
+        try:
+            dt = datetime.date.fromisoformat(str(d["date"])[:10])
+            return f"{dt.month}/{dt.day}（{WEEKDAY_JA[dt.weekday()]}）"
+        except Exception:
+            return ""
 
     def _temp_segs(d, font):
         segs = []
         if d.get("tmax") is not None and d.get("tmin") is not None:
             segs += [(f"{d['tmax']}℃", WX_RED), ("/", fg),
                      (f"{d['tmin']}℃", WX_BLUE)]
-        if d.get("pop") is not None:
+        if not large and d.get("pop") is not None:
             segs.append((f" 雨{d['pop']}%", fg))
         return segs
 
     def _segs_w(segs, font):
         return sum(_wx_text_w(dr, t, font) for t, _c in segs)
 
-    # 気温行がセルの文字幅に収まるまでフォントを縮小する
+    # 文字行がセルの文字幅に収まるまでフォントを縮小する
+    # (large_top では日付行も対象にし、日付と気温は同サイズを保つ)
     text_w_max = cell_w - sh * 0.95 - 4
     font_t = _load_font_cjk(size_t)
     while size_t > 8 and any(
             _segs_w(_temp_segs(d, font_t), font_t) > text_w_max
+            or (large and _wx_text_w(dr, _label(d), font_d) > text_w_max)
             for d in groups):
         size_t = int(size_t * 0.9)
         font_t = _load_font_cjk(size_t)
+        if large:
+            size_d = size_t
+            font_d = font_t
     bb1 = dr.textbbox((0, 0), "Hg", font=font_d)
     bb2 = dr.textbbox((0, 0), "Hg", font=font_t)
     h1, h2 = bb1[3] - bb1[1], bb2[3] - bb2[1]
-    gap = max(1, int(sh * 0.05))
-    ty1 = y0 + (sh - (h1 + gap + h2)) // 2 - bb1[1]
+    if large:
+        gap = max(1, int(sh * 0.02))
+        ty1 = y0 + max(2, int(sh * 0.10)) - bb1[1]  # 実測で上余裕約12px (240px帯)
+    else:
+        gap = max(1, int(sh * 0.05))
+        ty1 = y0 + (sh - (h1 + gap + h2)) // 2 - bb1[1]
     ty2 = ty1 + bb1[1] + h1 + gap - bb2[1]
     for i, d in enumerate(groups):
         cell_x = x0 + i * cell_w
         _wx_draw_spec_icon(dr, _wx_icon_spec(d),
                            cell_x + sh * 0.02, y0 + sh * 0.06, b, fg)
         tx = cell_x + sh * 0.95
-        label = ""
-        if d.get("date"):
-            try:
-                dt = datetime.date.fromisoformat(str(d["date"])[:10])
-                label = f"{dt.month}/{dt.day}（{WEEKDAY_JA[dt.weekday()]}）"
-            except Exception:
-                label = ""
+        label = _label(d)
         if label:
             dr.text((tx, ty1), label, font=font_d, fill=fg, stroke_width=1, stroke_fill=fg)
         x = tx
@@ -3473,6 +3494,9 @@ DEVICE_SETTINGS_CHOICES = {
     "weather_pos": ("top", "bottom"),
     "weather_bg": ("white", "black"),
     "weather_style": ("arrow", "ampm", "hourly", "weekly"),
+    # v1.85: 帯レイアウト (large_top = 降水確率なし・日付と気温を
+    # 同じ大きさに拡大して上寄せ。勝浦向け)
+    "band_layout": ("standard", "large_top"),
 }
 DEVICE_SETTINGS_INT_RANGES = {
     "band_height": (50, 200),
@@ -3484,8 +3508,8 @@ DEVICE_SETTINGS_INT_RANGES = {
 # adj 系 (端末の変換用 adj に上書きする) の振り分け
 DEVICE_SETTINGS_PARAM_KEYS = ("orientation", "rotate", "aspect", "fit")
 DEVICE_SETTINGS_ADJ_KEYS = ("weather_pos", "weather_bg", "weather_style",
-                            "band_height", "date_stamp", "date_size", "date_outline",
-                            "brightness")
+                            "band_height", "band_layout", "date_stamp",
+                            "date_size", "date_outline", "brightness")
 
 
 def sanitize_device_settings(values) -> dict:

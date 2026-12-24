@@ -6073,6 +6073,7 @@ const DEVSET_FIELDS = [
   ["weather_pos", "帯の位置", [["top", "上端"], ["bottom", "下端"]]],
   ["weather_bg", "帯の背景", [["white", "白"], ["black", "黒"]]],
   ["weather_style", "帯のスタイル", [["arrow", "今日明日"], ["ampm", "午前・午後"], ["hourly", "1時間ごと"], ["weekly", "1週間"]]],
+  ["band_layout", "帯のレイアウト", [["standard", "標準"], ["large_top", "大きく上寄せ (降水確率なし)"]]],
 ];
 function renderDevSettings(j) {
   const wrap = $("devsettings");
