@@ -246,7 +246,7 @@ def adjust_image(img: Image.Image, brightness: int = 0, contrast: float = 1.0,
 # 0 バイトファイルだけが残った)、書き込み失敗時に書きかけの残骸を
 # 消す。プレビュー配信はフォールバック読み＋.bin からの再生成
 # (自己修復) になり、一覧は中身のあるプレビューだけを表示する。
-VERSION = "1.86.0"
+VERSION = "1.87.0"
 
 # ---------------- 自動調整 (v1.14) ----------------
 # 調整値 auto=True のとき、変換対象 (パネルサイズに組み立てた後・色調整の前)
@@ -2404,11 +2404,13 @@ def _draw_weather_today(dr, avail_w, sh, days, x0, y0, fg,
                         adj=None) -> bool:
     """今日明日式 (v1.60、旧カーブ矢印を GAS 側の帯に完全準拠させて
     改名): 今日・明日の 2 日分を半分ずつ並べ、各日は「合成アイコン
-    + 日付 (M/D（曜）) / 最高℃・最低℃・降水確率」の GAS 帯と同じ
+    + 日付 (M/D(曜)) / 最高℃・最低℃・降水確率」の GAS 帯と同じ
     レイアウト。日本語の天気名は出さない。日が無ければ False。
     v1.85: adj の band_layout=large_top のときは降水確率を出さず、
-    日付と気温を同じ大きさ (帯高さの37.5%) に拡大して上寄せする
-    (端末別設定で勝浦だけに適用する想定)。"""
+    日付と気温を同じ大きさに拡大する (端末別設定で勝浦だけに
+    適用する想定)。v1.87: 曜日括弧を半角にし、large_top の
+    文字を帯高さの約41.7% (240px帯で100px) へ拡大、2行の
+    実インク高さで帯領域の上下中央に配置する。"""
     groups = [d for d in (days or [])[:2]]
     if not groups:
         return False
@@ -2416,7 +2418,7 @@ def _draw_weather_today(dr, avail_w, sh, days, x0, y0, fg,
     cell_w = avail_w / 2
     b = sh * 0.88
     if large:
-        size_d = size_t = max(8, int(sh * 0.375))
+        size_d = size_t = max(8, int(sh * 0.4167))
     else:
         size_d = max(8, int(sh * 0.278))
         size_t = max(8, int(sh * 0.231))
@@ -2427,7 +2429,7 @@ def _draw_weather_today(dr, avail_w, sh, days, x0, y0, fg,
             return ""
         try:
             dt = datetime.date.fromisoformat(str(d["date"])[:10])
-            return f"{dt.month}/{dt.day}（{WEEKDAY_JA[dt.weekday()]}）"
+            return f"{dt.month}/{dt.day}({WEEKDAY_JA[dt.weekday()]})"
         except Exception:
             return ""
 
@@ -2461,11 +2463,26 @@ def _draw_weather_today(dr, avail_w, sh, days, x0, y0, fg,
     h1, h2 = bb1[3] - bb1[1], bb2[3] - bb2[1]
     if large:
         gap = max(1, int(sh * 0.02))
-        ty1 = y0 + max(2, int(sh * 0.10)) - bb1[1]  # 実測で上余裕約12px (240px帯)
+        pitch = bb1[1] + h1 + gap - bb2[1]
+        # 実文字列のインク上下端で測って帯の上下中央に置く
+        # (Hg 基準だと下に余白が偏るため)
+        tops, bottoms = [], []
+        for d in groups:
+            if _label(d):
+                tops.append(dr.textbbox((0, 0), _label(d),
+                                        font=font_d)[1])
+            ttxt = "".join(t for t, _c in _temp_segs(d, font_t))
+            if ttxt:
+                bottoms.append(dr.textbbox((0, 0), ttxt,
+                                           font=font_t)[3])
+        ink_top = min(tops) if tops else bb1[1]
+        ink_bot = pitch + (max(bottoms) if bottoms else bb2[3])
+        ty1 = y0 + (sh - (ink_bot - ink_top)) // 2 - ink_top
+        ty2 = ty1 + pitch
     else:
         gap = max(1, int(sh * 0.05))
         ty1 = y0 + (sh - (h1 + gap + h2)) // 2 - bb1[1]
-    ty2 = ty1 + bb1[1] + h1 + gap - bb2[1]
+        ty2 = ty1 + bb1[1] + h1 + gap - bb2[1]
     for i, d in enumerate(groups):
         cell_x = x0 + i * cell_w
         _wx_draw_spec_icon(dr, _wx_icon_spec(d),
@@ -3495,7 +3512,7 @@ DEVICE_SETTINGS_CHOICES = {
     "weather_bg": ("white", "black"),
     "weather_style": ("arrow", "ampm", "hourly", "weekly"),
     # v1.85: 帯レイアウト (large_top = 降水確率なし・日付と気温を
-    # 同じ大きさに拡大して上寄せ。勝浦向け)
+    # 同じ大きさに拡大して上下中央配置。勝浦向け)
     "band_layout": ("standard", "large_top"),
 }
 DEVICE_SETTINGS_INT_RANGES = {
