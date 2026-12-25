@@ -246,7 +246,7 @@ def adjust_image(img: Image.Image, brightness: int = 0, contrast: float = 1.0,
 # 0 バイトファイルだけが残った)、書き込み失敗時に書きかけの残骸を
 # 消す。プレビュー配信はフォールバック読み＋.bin からの再生成
 # (自己修復) になり、一覧は中身のあるプレビューだけを表示する。
-VERSION = "1.87.0"
+VERSION = "1.87.1"
 
 # ---------------- 自動調整 (v1.14) ----------------
 # 調整値 auto=True のとき、変換対象 (パネルサイズに組み立てた後・色調整の前)
@@ -2410,7 +2410,8 @@ def _draw_weather_today(dr, avail_w, sh, days, x0, y0, fg,
     日付と気温を同じ大きさに拡大する (端末別設定で勝浦だけに
     適用する想定)。v1.87: 曜日括弧を半角にし、large_top の
     文字を帯高さの約41.7% (240px帯で100px) へ拡大、2行の
-    実インク高さで帯領域の上下中央に配置する。"""
+    実インク高さで帯領域の上下中央に、アイコン+文字の
+    ブロックごと各セルの左右中央にも配置する。"""
     groups = [d for d in (days or [])[:2]]
     if not groups:
         return False
@@ -2485,9 +2486,18 @@ def _draw_weather_today(dr, avail_w, sh, days, x0, y0, fg,
         ty2 = ty1 + bb1[1] + h1 + gap - bb2[1]
     for i, d in enumerate(groups):
         cell_x = x0 + i * cell_w
+        if large:
+            # アイコン+文字ブロックをセルの左右中央に置く
+            text_w = max(_wx_text_w(dr, _label(d), font_d),
+                         _segs_w(_temp_segs(d, font_t), font_t))
+            block_w = sh * 0.93 + text_w
+            icon_x = cell_x + max(0, (cell_w - block_w) / 2)
+            tx = icon_x + sh * 0.93
+        else:
+            icon_x = cell_x + sh * 0.02
+            tx = cell_x + sh * 0.95
         _wx_draw_spec_icon(dr, _wx_icon_spec(d),
-                           cell_x + sh * 0.02, y0 + sh * 0.06, b, fg)
-        tx = cell_x + sh * 0.95
+                           icon_x, y0 + sh * 0.06, b, fg)
         label = _label(d)
         if label:
             dr.text((tx, ty1), label, font=font_d, fill=fg, stroke_width=1, stroke_fill=fg)
